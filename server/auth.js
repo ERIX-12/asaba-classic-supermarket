@@ -1,0 +1,103 @@
+// Authentication: password hashing, signed session cookies, RBAC helpers.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { db, save, nextId, audit } from './data.js';
+
+const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), '.data');
+const SECRET_FILE = path.join(DATA_DIR, 'session.secret');
+
+function secret() {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!fs.existsSync(SECRET_FILE)) {
+    fs.writeFileSync(SECRET_FILE, crypto.randomBytes(48).toString('hex'), { mode: 0o600 });
+  }
+  return fs.readFileSync(SECRET_FILE, 'utf8').trim();
+}
+
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+export function verifyPassword(password, salt, hash) {
+  try {
+    const candidate = crypto.scryptSync(String(password), salt, 64);
+    const expected = Buffer.from(hash, 'hex');
+    return candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
+  } catch {
+    return false;
+  }
+}
+
+export function sign(payload, ttlMs = 1000 * 60 * 60 * 24 * 14) {
+  const body = Buffer.from(JSON.stringify({ ...payload, exp: Date.now() + ttlMs })).toString('base64url');
+  const mac = crypto.createHmac('sha256', secret()).update(body).digest('base64url');
+  return `${body}.${mac}`;
+}
+
+export function verify(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [body, mac] = token.split('.');
+  const expected = crypto.createHmac('sha256', secret()).update(body).digest('base64url');
+  if (mac.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return null;
+  try {
+    const data = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!data.exp || data.exp < Date.now()) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export function parseCookies(header = '') {
+  const out = {};
+  header.split(';').forEach((pair) => {
+    const i = pair.indexOf('=');
+    if (i > -1) out[pair.slice(0, i).trim()] = decodeURIComponent(pair.slice(i + 1).trim());
+  });
+  return out;
+}
+
+export function currentUser(req) {
+  const cookies = parseCookies(req.headers.cookie || '');
+  const session = verify(cookies.asaba_user);
+  if (!session || session.kind !== 'user') return null;
+  return db().users.find((u) => u.id === session.uid) || null;
+}
+
+export function currentAdmin(req) {
+  const cookies = parseCookies(req.headers.cookie || '');
+  const session = verify(cookies.asaba_admin);
+  if (!session || session.kind !== 'staff') return null;
+  return db().staff.find((u) => u.id === session.uid) || null;
+}
+
+export function cookie(name, value, maxAge = 60 * 60 * 24 * 14) {
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+}
+
+export function clearCookie(name) {
+  return `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+}
+
+export function seedAdmin() {
+  const d = db();
+  if (d.staff.length) return;
+  const email = process.env.ADMIN_EMAIL || 'admin@asabaclassic.local';
+  const password = process.env.ADMIN_PASSWORD || 'AsabaAdmin2025';
+  const { salt, hash } = hashPassword(password);
+  d.staff.push({
+    id: nextId('stf'),
+    name: 'Super Administrator',
+    email: email.toLowerCase(),
+    role: 'super_admin',
+    salt,
+    hash,
+    createdAt: new Date().toISOString(),
+  });
+  audit('staff.seeded', { email });
+  save();
+}

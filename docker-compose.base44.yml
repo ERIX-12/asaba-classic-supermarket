@@ -1,0 +1,30 @@
+# Asaba Classic Supermarket — development environment (Base44 sandbox)
+# Runs the app straight from the cloned source on host port 3000.
+services:
+  web:
+    image: node:22-alpine
+    working_dir: /app
+    command: ["node", "server/index.js"]
+    environment:
+      - PORT=3000
+      - DATA_DIR=/data
+      - BASE44_PREVIEW_MODE
+    ports:
+      - "3000:3000"
+    volumes:
+      - "${BASE44_PROJECT_ROOT}:/app"
+      - "asaba_data:/data"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: on-failure
+    labels:
+      base44.project: "Asaba Classic Supermarket"
+      base44.kind: "web"
+      base44.port: "3000"
+
+volumes:
+  asaba_data:

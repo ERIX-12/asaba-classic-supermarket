@@ -1,0 +1,22 @@
+{
+  "previewPort": 3000,
+  "healthPath": "/",
+  "startCommand": "docker compose -f docker-compose.base44.yml up -d",
+  "secrets": [
+    {
+      "name": "SESSION_SECRET",
+      "description": "Signing key for customer/admin session cookies. A random key is generated automatically if unset; set a strong value in production.",
+      "requiredAtBoot": false
+    },
+    {
+      "name": "ADMIN_EMAIL",
+      "description": "Email for the seeded super-administrator account (defaults to admin@asabaclassic.local).",
+      "requiredAtBoot": false
+    },
+    {
+      "name": "ADMIN_PASSWORD",
+      "description": "Password for the seeded super-administrator account (defaults to AsabaAdmin2025 — change in production).",
+      "requiredAtBoot": false
+    }
+  ]
+}
