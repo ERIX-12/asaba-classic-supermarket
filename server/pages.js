@@ -52,6 +52,7 @@ export function statusLabel(k) {
 const HERO_SLIDES = [
   {
     image: 'hero-market',
+    alt: 'Shelves stocked with kitchenware and home goods at Asaba Classic Supermarket',
     badge: 'Fresh · Local · Convenient',
     title: 'Everything You Need. <span class="accent">All in One Place.</span>',
     sub: 'Discover quality groceries, fresh produce and everyday essentials at Asaba Classic Supermarket. Convenient shopping and everything your home needs, all in one place.',
@@ -60,6 +61,7 @@ const HERO_SLIDES = [
   },
   {
     image: 'veg-basket',
+    alt: 'Fresh vegetables and produce on display',
     badge: 'Fresh produce daily',
     title: 'Farm-Fresh Produce, <span class="accent">Picked for You.</span>',
     sub: 'Crisp vegetables, ripe fruit and everyday staples selected with care — shop online or visit us in Kyenjojo.',
@@ -68,6 +70,7 @@ const HERO_SLIDES = [
   },
   {
     image: 'store-interior',
+    alt: 'The in-store bakery department at Asaba Classic Supermarket',
     badge: 'Pickup & delivery',
     title: 'Shop Your Way — <span class="accent">In Store or Online.</span>',
     sub: 'Collect in store, arrange delivery, or browse the aisles in person. Shopping that fits around your day.',
@@ -109,7 +112,7 @@ export function home() {
         <div class="hero-media">
           <div class="hero-frame">
             <span class="hero-badge">${icon('sparkles', 13)} ${esc(s.town)}</span>
-            <img src="/img/${slide.image}.jpg" alt="Fresh groceries and produce on display" ${i === 0 ? '' : 'loading="lazy"'} />
+            <img src="/img/${slide.image}.jpg" alt="${esc(slide.alt)}" ${i === 0 ? '' : 'loading="lazy"'} />
           </div>
           <div class="hero-chip chip-a">
             <span class="hc-icon">${icon('star', 18)}</span>
@@ -227,7 +230,7 @@ export function home() {
   <div class="container">
     <div class="split">
       <div class="about-media reveal">
-        <div class="main-img"><img src="/img/store-interior.jpg" alt="A bright supermarket shopping floor (illustrative image)" loading="lazy" /></div>
+        <div class="main-img"><img src="/img/store-interior.jpg" alt="Stocked bakery and grocery shelves inside Asaba Classic Supermarket" loading="lazy" /></div>
         <div class="float-img"><img src="/img/veg-basket.jpg" alt="Fresh vegetables on display" loading="lazy" /></div>
         <div class="gold-badge"><strong>${s.rating}/5</strong><span>${s.reviewCount} Google reviews</span></div>
       </div>
@@ -746,7 +749,7 @@ ${pageHero({
   <div class="container">
     <div class="split">
       <div class="about-media reveal">
-        <div class="main-img"><img src="/img/store-interior.jpg" alt="A bright supermarket shopping floor (illustrative image)" loading="lazy" /></div>
+        <div class="main-img"><img src="/img/store-interior.jpg" alt="Stocked bakery and grocery shelves inside Asaba Classic Supermarket" loading="lazy" /></div>
         <div class="float-img"><img src="/img/fruit-bowl.jpg" alt="Fresh fruit display" loading="lazy" /></div>
         <div class="gold-badge"><strong>${s.rating}/5</strong><span>${s.reviewCount} Google reviews</span></div>
       </div>
@@ -979,12 +982,12 @@ ${pageHero({
     <div class="section-head"><span class="eyebrow">Around the store</span><h2 class="section-title">A look inside</h2></div>
     <div class="cat-grid">
       ${[
-        ['store-interior', 'Shopping floor'],
+        ['store-interior', 'Bakery department'],
         ['shelves', 'Well-stocked shelves'],
+        ['bread', 'Fresh bread from our bakery'],
         ['veg-basket', 'Fresh produce'],
-        ['shopping', 'Everyday essentials'],
       ]
-        .map(([img, t]) => `<div class="cat-card" style="cursor:default"><img src="/img/${img}.jpg" alt="${esc(t)} (illustrative image)" loading="lazy" /><div class="cat-body"><h3>${esc(t)}</h3></div></div>`)
+        .map(([img, t]) => `<div class="cat-card" style="cursor:default"><img src="/img/${img}.jpg" alt="${esc(t)}" loading="lazy" /><div class="cat-body"><h3>${esc(t)}</h3></div></div>`)
         .join('')}
     </div>
   </div>

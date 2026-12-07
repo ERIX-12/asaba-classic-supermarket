@@ -2,7 +2,7 @@
 
 import { db, settings as getSettings, categoryById } from './data.js';
 
-const ASSET_VERSION = process.env.ASSET_VERSION || '2';
+const ASSET_VERSION = process.env.ASSET_VERSION || '3';
 
 export const esc = (s = '') =>
   String(s)
