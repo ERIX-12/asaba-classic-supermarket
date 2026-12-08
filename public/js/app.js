@@ -379,7 +379,7 @@
       <div class="qv-body">
         <span class="pc-brand">${escapeHtml(p.brand || '')}</span>
         <h3>${escapeHtml(p.name)}</h3>
-        <div class="pdp-rating">${p.rating.toFixed(1)} ★ · ${p.stock > 0 ? 'In stock' : 'Out of stock'}</div>
+        <div class="pdp-rating">${p.reviews && p.reviews.count ? `${p.reviews.rating.toFixed(1)} ★ (${p.reviews.count} reviews)` : 'No customer reviews yet'} · ${p.stock > 0 ? 'In stock' : 'Out of stock'}</div>
         <div class="pdp-price"><span class="now">${money(p.price)}</span>${p.oldPrice ? `<span class="was">${money(p.oldPrice)}</span><span class="chip" style="background:var(--gold-soft);color:#7a5a14">Save ${discount}%</span>` : ''}</div>
         <p style="color:var(--grey);font-size:0.92rem">${escapeHtml(p.description || '')}</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
@@ -469,6 +469,165 @@
     start();
   }
 
+  /* ---------------- homepage product tabs ---------------- */
+  function setupHomeTabs() {
+    const tabs = $$('[data-home-tab]');
+    const panel = $('#homeTabPanel');
+    if (!tabs.length || !panel) return;
+    const lists = {
+      featured: PRODUCTS.filter((p) => p.featured),
+      bestsellers: PRODUCTS.filter((p) => p.bestseller),
+      new: PRODUCTS.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)),
+      offers: PRODUCTS.filter((p) => p.oldPrice),
+    };
+    const select = (tab) => {
+      tabs.forEach((t) => {
+        const on = t === tab;
+        t.classList.toggle('active', on);
+        t.setAttribute('aria-selected', String(on));
+        t.tabIndex = on ? 0 : -1;
+      });
+      const key = tab.dataset.homeTab;
+      const items = (lists[key] || []).slice(0, 8);
+      panel.setAttribute('aria-labelledby', tab.id);
+      panel.innerHTML = items.length
+        ? items.map(cardHtml).join('')
+        : `<div class="empty-state" style="grid-column:1/-1"><h3>Nothing here yet</h3><p>Check back soon — new products are added every week.</p><a class="btn btn-primary" href="/shop">Browse the shop</a></div>`;
+      markWishButtons();
+    };
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => select(tab));
+      tab.addEventListener('keydown', (e) => {
+        const i = tabs.indexOf(tab);
+        let next = null;
+        if (e.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
+        if (e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
+        if (e.key === 'Home') next = tabs[0];
+        if (e.key === 'End') next = tabs[tabs.length - 1];
+        if (next) {
+          e.preventDefault();
+          next.focus();
+          select(next);
+        }
+      });
+    });
+  }
+
+  /* ---------------- reviews ---------------- */
+  function setupReviewForm() {
+    const form = $('[data-review-form]');
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = form.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch(`/api/products/${encodeURIComponent(form.dataset.productId)}/reviews`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.fromEntries(new FormData(form))),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          form.innerHTML = `<p class="summary-note">${escapeHtml(data.message || 'Thank you — your review is awaiting approval.')}</p>`;
+          toast('Thank you for your review');
+        } else {
+          toast(data.error || 'Could not submit your review');
+          if (btn) btn.disabled = false;
+        }
+      } catch {
+        toast('Could not submit your review');
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+
+  /* ---------------- account ---------------- */
+  function setupAccountTabs() {
+    const tabs = $$('[data-account-tab]');
+    if (!tabs.length) return;
+    const panels = $$('[data-account-panel]');
+    const show = (name) => {
+      tabs.forEach((t) => {
+        const on = t.dataset.accountTab === name;
+        t.classList.toggle('active', on);
+        t.setAttribute('aria-selected', String(on));
+      });
+      panels.forEach((p) => (p.hidden = p.dataset.accountPanel !== name));
+      if (name === 'wishlist') renderWishlist();
+    };
+    tabs.forEach((t) => {
+      t.addEventListener('click', () => show(t.dataset.accountTab));
+      t.addEventListener('keydown', (e) => {
+        const i = tabs.indexOf(t);
+        let next = null;
+        if (e.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
+        if (e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
+        if (next) {
+          e.preventDefault();
+          next.focus();
+          show(next.dataset.accountTab);
+        }
+      });
+    });
+
+    const post = async (url, data) => {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      return res.json();
+    };
+
+    const profile = $('[data-profile-form]');
+    profile?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await post('/api/account/profile', Object.fromEntries(new FormData(profile)));
+      toast(res.ok ? 'Your details were saved' : res.error || 'Could not save your details');
+    });
+
+    const pwd = $('[data-password-form]');
+    pwd?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await post('/api/account/password', Object.fromEntries(new FormData(pwd)));
+      if (res.ok) {
+        pwd.reset();
+        toast('Your password was updated');
+      } else {
+        toast(res.error || 'Could not update your password');
+      }
+    });
+
+    const address = $('[data-address-form]');
+    address?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await post('/api/account/addresses', Object.fromEntries(new FormData(address)));
+      if (res.ok) {
+        toast('Address saved');
+        window.location.hash = '#addresses';
+        window.location.reload();
+      } else {
+        toast(res.error || 'Could not save the address');
+      }
+    });
+
+    const logout = $('#logoutLink2');
+    logout?.addEventListener('click', async (e) => {
+      e.preventDefault();
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/account';
+    });
+
+    const reset = $('[data-reset-request]');
+    reset?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await post('/api/auth/reset-request', Object.fromEntries(new FormData(reset)));
+      if (res.ok) {
+        reset.reset();
+        toast('Request received — our team will send you a reset link');
+      } else {
+        toast(res.error || 'Could not send the request');
+      }
+    });
+  }
+
   /* ---------------- misc ---------------- */
   function setupBestCarousel() {
     const track = $('#bestTrack');
@@ -515,13 +674,36 @@
       const v = Math.min(99, (parseInt(qty.value, 10) || 1) + 1);
       qty.value = v;
     }));
-    $$('.tab-btn').forEach((b) =>
-      b.addEventListener('click', () => {
-        $$('.tab-btn').forEach((x) => x.classList.remove('active'));
-        b.classList.add('active');
-        $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === b.dataset.tab));
-      }),
-    );
+    const tabs = $$('.tab-btn');
+    const panels = $$('.tab-panel');
+    const activate = (btn, focus) => {
+      tabs.forEach((x) => {
+        const on = x === btn;
+        x.classList.toggle('active', on);
+        x.setAttribute('aria-selected', String(on));
+        x.tabIndex = on ? 0 : -1;
+      });
+      panels.forEach((p) => {
+        const on = p.dataset.panel === btn.dataset.tab;
+        p.classList.toggle('active', on);
+        p.hidden = !on;
+      });
+      if (focus) btn.focus();
+    };
+    tabs.forEach((b, i) => {
+      b.addEventListener('click', () => activate(b));
+      b.addEventListener('keydown', (e) => {
+        let next = null;
+        if (e.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
+        if (e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
+        if (e.key === 'Home') next = tabs[0];
+        if (e.key === 'End') next = tabs[tabs.length - 1];
+        if (next) {
+          e.preventDefault();
+          activate(next, true);
+        }
+      });
+    });
   }
 
   function setupHeader() {
@@ -679,6 +861,22 @@
       write(CART_KEY, cart);
       write(PROMO_KEY, promo);
     }
+    // Reconcile the saved cart with current prices, stock and availability so
+    // the customer never checks out an item we cannot fulfil.
+    let changed = false;
+    Object.keys(cart).forEach((id) => {
+      const p = byId(id);
+      if (!p || p.stock <= 0) {
+        delete cart[id];
+        changed = true;
+        return;
+      }
+      if (cart[id] > p.stock) {
+        cart[id] = p.stock;
+        changed = true;
+      }
+    });
+    if (changed) write(CART_KEY, cart);
     syncCounts();
     renderDrawer();
     if ($('#cartPageList')) renderCartPage();
@@ -687,11 +885,14 @@
     setupSearch();
     setupHero();
     setupBestCarousel();
+    setupHomeTabs();
     setupReveal();
     setupPdp();
+    setupReviewForm();
     setupHeader();
     setupNewsletter();
     setupAccount();
+    setupAccountTabs();
     markWishButtons();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

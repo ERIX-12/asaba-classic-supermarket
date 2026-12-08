@@ -844,3 +844,29 @@ p { margin: 0 0 1em; }
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
   .reveal { opacity: 1; transform: none; }
 }
+
+/* ---------------------------------------------------------------- Notices, tabs & account */
+.notice {
+  display: flex; gap: 10px; align-items: flex-start;
+  background: var(--gold-soft); border: 1px solid rgba(213, 173, 87, 0.55);
+  color: #5f4a12; border-radius: var(--radius-sm);
+  padding: 12px 16px; margin-bottom: 22px; font-size: 0.92rem;
+}
+.notice svg { flex: none; margin-top: 2px; }
+.product-tabs { margin-bottom: 26px; }
+.account-tabs { margin-bottom: 20px; }
+.pc-norev { color: var(--grey); font-size: 0.78rem; }
+.review-form { max-width: 560px; border-top: 1px solid var(--line); padding-top: 18px; }
+.status-history { margin: 0; padding-left: 18px; color: var(--grey); font-size: 0.86rem; display: grid; gap: 6px; }
+.status-history strong { color: var(--forest); }
+.reset-box { margin: 16px 0 4px; border-top: 1px solid var(--line); padding-top: 14px; }
+.reset-box summary { cursor: pointer; font-weight: 700; color: var(--forest); font-size: 0.9rem; }
+.tabbar button:focus-visible, .tab-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+@media (max-width: 620px) {
+  /* Keep a touch-friendly add-to-cart on small screens instead of hiding it. */
+  .pc-add { display: inline-flex; width: 100%; padding: 8px 10px; font-size: 0.76rem; min-height: 38px; }
+  .pc-foot { display: block; }
+  .product-tabs { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
+  .product-tabs button { white-space: nowrap; }
+}
