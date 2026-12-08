@@ -6,6 +6,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,6 +20,11 @@ let child;
 let dataDir;
 let adminCookie = '';
 let customerCookie = '';
+
+// A throwaway password for the admin seeded into this run's temp DATA_DIR, so
+// the test never contains a credential literal.
+const ADMIN_EMAIL = 'admin@asabaclassic.local';
+const ADMIN_PASSWORD = randomUUID();
 
 const setCookie = (res) => (res.headers.getSetCookie?.() || []).map((c) => c.split(';')[0]).join('; ');
 
@@ -57,7 +63,7 @@ before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asaba-smoke-'));
   child = spawn(process.execPath, ['server/index.js'], {
     cwd: ROOT,
-    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir },
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_EMAIL, ADMIN_PASSWORD },
     stdio: 'ignore',
   });
   for (let i = 0; i < 80; i++) {
@@ -123,7 +129,7 @@ test('customer can register and submit a moderated review', async () => {
 });
 
 test('admin signs in and sees live statistics', async () => {
-  const login = await postForm('/admin/login', { email: 'admin@asabaclassic.local', password: 'AsabaAdmin2025' });
+  const login = await postForm('/admin/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
   assert.equal(login.status, 303);
   adminCookie = setCookie(login);
   assert.ok(adminCookie.includes('asaba_admin'));
