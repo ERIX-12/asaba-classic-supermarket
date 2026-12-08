@@ -105,6 +105,7 @@ function seed() {
     image: `/img/${image}.jpg`,
     blurb,
     order: i,
+    active: true,
   }));
   const catBySlug = Object.fromEntries(categories.map((c) => [c.slug, c]));
 
@@ -128,8 +129,6 @@ function seed() {
         Unit: 'per pack',
       },
       stock: 8 + ((i * 7) % 60),
-      rating: f.rating || 4.4,
-      reviewsCount: 3 + ((i * 3) % 40),
       featured: !!f.featured,
       bestseller: !!f.bestseller,
       published: true,
@@ -139,7 +138,7 @@ function seed() {
   });
 
   return {
-    meta: { version: 2, createdAt: now() },
+    meta: { version: 3, createdAt: now() },
     settings: {
       businessName: 'Asaba Classic Supermarket',
       tagline: 'Everything you need, all in one place.',
@@ -161,6 +160,7 @@ function seed() {
       reviewCount: 4,
       deliveryFee: 5000,
       freeDeliveryOver: 150000,
+      lowStockThreshold: 6,
       deliveryNote: 'Delivery within Kyenjojo town and nearby areas. Charges are confirmed by our team before dispatch.',
       announcement: 'Free delivery on orders above UGX 150,000 within Kyenjojo town.',
       socials: {
@@ -177,6 +177,14 @@ function seed() {
         'To become the most trusted shopping destination in the community, known for freshness, convenience and care.',
       paymentNote:
         'Mobile Money and card payments are arranged and confirmed by our team. Cash on delivery is available where approved. No card details are collected on this website.',
+      promoBanner: {
+        tag: 'This week at Asaba',
+        title: 'Great Shopping Starts Here.',
+        text: 'Fresh arrivals, everyday essentials and friendly prices — all under one roof in Kyenjojo.',
+        ctaLabel: 'Shop Deals',
+        ctaHref: '/offers',
+        image: '/img/fruit-bowl.jpg',
+      },
     },
     categories,
     products,
@@ -184,16 +192,15 @@ function seed() {
       { id: 'dsc_welcome', code: 'WELCOME10', type: 'percent', value: 10, minSpend: 30000, active: true, label: '10% off your first order' },
       { id: 'dsc_fresh5', code: 'FRESH5', type: 'percent', value: 5, minSpend: 50000, active: true, label: '5% off orders above UGX 50,000' },
     ],
-    reviews: [
-      { id: 'rev_1', productId: 'prd_001', name: 'Amina K.', rating: 5, text: 'Very fresh apples, and the delivery was quick.', date: '2025-11-02' },
-      { id: 'rev_2', productId: 'prd_007', name: 'Joseph M.', rating: 5, text: 'The tomatoes were firm and ripe — exactly as described.', date: '2025-11-10' },
-      { id: 'rev_3', productId: 'prd_025', name: 'Grace T.', rating: 5, text: 'Milk arrived cold and well packed. Will order again.', date: '2025-11-18' },
-    ],
+    // Real reviews only — customers submit these from a product page and an
+    // administrator approves them. No sample reviews are seeded.
+    reviews: [],
     users: [],
     staff: [],
     orders: [],
     messages: [],
     subscribers: [],
+    stockMovements: [],
     auditLogs: [],
   };
 }
@@ -204,6 +211,15 @@ function seed() {
 
 let cache = null;
 
+const PROMO_DEFAULT = {
+  tag: 'This week at Asaba',
+  title: 'Great Shopping Starts Here.',
+  text: 'Fresh arrivals, everyday essentials and friendly prices — all under one roof in Kyenjojo.',
+  ctaLabel: 'Shop Deals',
+  ctaHref: '/offers',
+  image: '/img/fruit-bowl.jpg',
+};
+
 function ensure() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(DB_FILE)) {
@@ -211,10 +227,39 @@ function ensure() {
   }
 }
 
+/**
+ * Brings an existing store up to the current schema without losing records.
+ * Runs once per version bump and writes the result back to disk.
+ */
+function migrate(d) {
+  const version = (d.meta && d.meta.version) || 1;
+  if (version >= 3) return false;
+
+  d.categories = (d.categories || []).map((c) => ({ active: true, ...c }));
+  // Seeded sample reviews were never real customer feedback: drop anything
+  // that is not tied to a registered customer.
+  d.reviews = (d.reviews || []).filter((r) => r.userId);
+  d.orders = (d.orders || []).map((o) => ({
+    ...o,
+    statusHistory:
+      o.statusHistory && o.statusHistory.length
+        ? o.statusHistory
+        : [{ status: o.status || 'pending', at: o.createdAt, by: 'system' }],
+  }));
+  d.users = (d.users || []).map((u) => ({ addresses: [], ...u }));
+  d.stockMovements = d.stockMovements || [];
+  d.settings = d.settings || {};
+  if (d.settings.lowStockThreshold === undefined) d.settings.lowStockThreshold = 6;
+  if (!d.settings.promoBanner) d.settings.promoBanner = { ...PROMO_DEFAULT };
+  d.meta = { ...(d.meta || {}), version: 3 };
+  return true;
+}
+
 export function db() {
   if (cache) return cache;
   ensure();
   cache = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  if (migrate(cache)) save();
   return cache;
 }
 
@@ -255,14 +300,43 @@ export function publishedProducts() {
   return db().products.filter((p) => p.published);
 }
 
+export function activeCategories() {
+  return db()
+    .categories.filter((c) => c.active !== false)
+    .sort((a, b) => (a.order || 0) - (b.order || 0));
+}
+
+export function approvedReviews(productId) {
+  return db().reviews.filter((r) => r.productId === productId && r.approved);
+}
+
+/** Rating and review count derived from real, approved customer reviews only. */
+export function reviewSummary(productId) {
+  const list = approvedReviews(productId);
+  if (!list.length) return { count: 0, rating: 0 };
+  const avg = list.reduce((s, r) => s + r.rating, 0) / list.length;
+  return { count: list.length, rating: Math.round(avg * 10) / 10 };
+}
+
+export function recordStock(product, delta, reason, by = 'system') {
+  const d = db();
+  d.stockMovements.unshift({
+    id: id('mov'),
+    productId: product.id,
+    productName: product.name,
+    delta,
+    stockAfter: product.stock,
+    reason,
+    by,
+    at: now(),
+  });
+  d.stockMovements = d.stockMovements.slice(0, 500);
+}
+
 export function relatedProducts(product, limit = 4) {
   return publishedProducts()
     .filter((p) => p.categoryId === product.categoryId && p.id !== product.id)
     .slice(0, limit);
-}
-
-export function reviewsFor(productId) {
-  return db().reviews.filter((r) => r.productId === productId);
 }
 
 export function orderByNumber(number) {
@@ -277,20 +351,25 @@ export function findDiscount(code) {
 
 export function createOrder(payload) {
   const d = db();
+  let number = `ASB-${Date.now().toString().slice(-8)}`;
+  while (d.orders.some((o) => o.number === number)) number = `ASB-${Date.now().toString().slice(-8)}${crypto.randomInt(10, 99)}`;
   const order = {
     id: id('ord'),
-    number: `ASB-${Date.now().toString().slice(-8)}`,
+    number,
     createdAt: now(),
     status: 'pending',
     paymentStatus: 'pending',
+    statusHistory: [{ status: 'pending', at: now(), by: 'customer' }],
     ...payload,
   };
   d.orders.unshift(order);
   for (const item of order.items) {
     const p = d.products.find((x) => x.id === item.productId);
     if (p) {
+      const delta = Math.min(p.stock, item.qty);
       p.stock = Math.max(0, p.stock - item.qty);
       p.updatedAt = now();
+      recordStock(p, -delta, `Order ${order.number}`, 'customer');
     }
   }
   audit('order.created', { number: order.number, total: order.total });

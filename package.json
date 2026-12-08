@@ -6,7 +6,8 @@
   "description": "Asaba Classic Supermarket — official website, online shopping and business management platform.",
   "scripts": {
     "start": "node server/index.js",
-    "dev": "node --watch server/index.js"
+    "dev": "node --watch server/index.js",
+    "test": "node --test tests/smoke.test.mjs"
   },
   "engines": {
     "node": ">=20"
