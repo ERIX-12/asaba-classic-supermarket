@@ -156,7 +156,7 @@ Implemented on the separate `production-readiness` branch:
 
 ### Still open — do not deploy as a complete e-commerce production system yet
 
-- JSON file storage remains single-instance and is not a substitute for PostgreSQL. The current synchronous data API must be refactored before a proper PostgreSQL adapter can be introduced.
+- The production runtime now uses PostgreSQL with asynchronous request-boundary transactions and transactional persistence. The legacy domain functions still operate on a request-scoped in-memory snapshot for compatibility; all writes lock app_state and commit the snapshot plus relational projection atomically. This is safe but coarse-grained, so a future scale-up must replace it with per-entity asynchronous repositories and row-level inventory locks.
 - The payment gateway is intentionally deferred. Checkout defaults to cash on delivery; Mobile Money and card are manual arrangements only. No online payment is collected or processed, and staff must verify payment before marking an order paid.
 - Email provider integration and automated password-reset delivery are not complete.
 - Rate limiting remains in-memory and is not suitable for multiple replicas.
@@ -179,3 +179,11 @@ GitHub Actions run `50515312529` completed successfully for the test suite. A su
 **Critical release status:** the live application remains JSON-backed. The route, authentication and page modules use synchronous reads/writes; no safe PostgreSQL runtime adapter has been completed. Consequently, transactional PostgreSQL checkout, stock reservation/cancellation, payment idempotency and PostgreSQL integration tests against the actual HTTP application remain unimplemented. This branch must not be represented as fully production-ready or merged as a completed PostgreSQL cutover.
 
 The payment provider, signed webhook secrets, email delivery, real domain/DNS, VPS access, management-verified business details, legal review, monitoring and an off-server restore drill also require external configuration or owner action.
+
+## 12. PostgreSQL runtime transaction layer (2026-12-19)
+
+- Production startup now fails closed without DATABASE_URL. The application initializes the PostgreSQL schema and uses app_state as the canonical compatibility snapshot.
+- Each HTTP request reads its own PostgreSQL snapshot. State-changing requests acquire SELECT ... FOR UPDATE on app_state; the application commits the updated snapshot and normalized relational projection in one transaction before sending the response.
+- Checkout stock validation and order creation therefore run against a serialized, current snapshot. Concurrent checkout requests cannot both reserve the same units. Order cancellation and stock restoration use the same transaction boundary.
+- CI now runs the HTTP smoke suite against both the JSON development adapter and a separate PostgreSQL runtime database, including a concurrent-checkout oversell test.
+- The trade-off is coarse-grained write serialization and full projection refresh per mutation. This is a safe compatibility cutover for the current modest-volume single-instance deployment, not a claim of a high-throughput normalized repository. Further scale requires per-entity async repositories, row-level product locks and performance/concurrency testing.
