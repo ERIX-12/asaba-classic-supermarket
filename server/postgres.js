@@ -36,10 +36,12 @@ async function syncRelationalProjection(client, state) {
       [c.id, c.slug, c.name, c.active !== false, json(c)],
     );
   }
+  const categoryIds = new Set(list(state.categories).map((c) => c.id));
+  const productIds = new Set(list(state.products).map((p) => p.id));
   for (const p of list(state.products)) {
     await client.query(
       'INSERT INTO products(id,slug,category_id,price_ugx,stock,published,data,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)',
-      [p.id, p.slug, p.categoryId || null, p.price || 0, p.stock || 0, p.published === true, json(p), asDate(p.updatedAt)],
+      [p.id, p.slug, categoryIds.has(p.categoryId) ? p.categoryId : null, p.price || 0, p.stock || 0, p.published === true, json(p), asDate(p.updatedAt)],
     );
   }
 
@@ -63,7 +65,11 @@ async function syncRelationalProjection(client, state) {
       );
     }
   }
+  const staffEmails = new Set();
   for (const staff of list(state.staff)) {
+    const email = String(staff.email || '').toLowerCase();
+    if (!staff.id || !email || staffEmails.has(email)) continue;
+    staffEmails.add(email);
     await client.query(
       'INSERT INTO staff(id,email,role,data) VALUES($1,$2,$3,$4::jsonb)',
       [staff.id, String(staff.email || '').toLowerCase(), staff.role || null, json(staff)],
@@ -78,7 +84,7 @@ async function syncRelationalProjection(client, state) {
     for (const [index, item] of list(order.items).entries()) {
       await client.query(
         'INSERT INTO order_items(order_id,product_id,qty,unit_price_ugx,data) VALUES($1,$2,$3,$4,$5::jsonb)',
-        [order.id, item.productId || null, item.qty, item.price || 0, json(item)],
+        [order.id, productIds.has(item.productId) ? item.productId : null, item.qty, item.price || 0, json(item)],
       );
     }
     for (const [index, payment] of list(order.payments).entries()) {
@@ -91,7 +97,7 @@ async function syncRelationalProjection(client, state) {
   for (const [index, movement] of list(state.stockMovements).entries()) {
     await client.query(
       'INSERT INTO inventory_movements(id,product_id,delta,created_at,data) VALUES($1,$2,$3,$4,$5::jsonb)',
-      [movement.id || `mov_${index}`, movement.productId || null, movement.delta || 0, asDate(movement.at), json(movement)],
+      [movement.id || `mov_${index}`, productIds.has(movement.productId) ? movement.productId : null, movement.delta || 0, asDate(movement.at), json(movement)],
     );
   }
 }
