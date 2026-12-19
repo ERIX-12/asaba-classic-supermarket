@@ -43,10 +43,18 @@ Caddy obtains and renews the TLS certificate automatically after DNS and firewal
 
 ## Backups
 
-At minimum, back up /data/db.json, /data/session.secret and /data/uploads/ from the asaba_data volume to encrypted off-server storage every day. Keep multiple generations and periodically test restoring to a separate environment. Never store the only backup on the VPS.
+Run `bash scripts/backup-postgres.sh` from the deployment directory. It captures both the provisioned PostgreSQL database and the current JSON-backed `/data` volume (including session secret and uploads). Copy all generated files to encrypted off-server storage, retain multiple generations, and periodically test restore to a separate environment. The matching restore helper `scripts/restore-postgres.sh` is destructive and requires explicit confirmation; it restores PostgreSQL only. Restore the app-data archive separately using a controlled maintenance procedure. Never store the only backup on the VPS.
+
+## Release gate — current status
+
+**This repository is not yet approved for production orders.** The production Compose file starts PostgreSQL, but the live Node.js application still uses the JSON data file. The database importer is a migration utility, not a runtime adapter. Do not assume PostgreSQL is receiving customer or inventory writes.
+
+The current CI validates the existing application smoke suite, PostgreSQL schema/import path and container build. It does not prove a PostgreSQL-backed checkout, concurrency safety, payment settlement or real VPS deployment.
 
 ## Before public launch
 
+- Complete and test an asynchronous PostgreSQL repository across storefront, account, authentication, admin and checkout routes; remove the JSON runtime dependency only after migration/reconciliation tests pass.
+- Implement checkout and order cancellation as transactions with row locks/conditional stock updates and idempotent payment events.
 - Run the CI workflow and all tests successfully.
 - Confirm the production administrator credentials are unique and stored securely.
 - Verify HTTPS, cookies, order privacy, customer registration, checkout, inventory and cancellation flows.
