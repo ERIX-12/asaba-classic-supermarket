@@ -1367,7 +1367,9 @@ export function timeline(order) {
 
 export function track(query) {
   const num = (query.get('order') || '').trim();
-  const order = num ? orderByNumber(num) : null;
+  const phoneSuffix = (query.get('phone') || '').replace(/\\D/g, '').slice(-4);
+  const candidate = num ? orderByNumber(num) : null;
+  const order = candidate && phoneSuffix && candidate.customer.phone.replace(/\\D/g, '').endsWith(phoneSuffix) ? candidate : null;
   const body = `
 ${pageHero({ title: 'Track your order', subtitle: 'Enter your order number to see the latest status.', crumbs: [{ label: 'Track Order' }] })}
 <section class="section">
@@ -1375,7 +1377,7 @@ ${pageHero({ title: 'Track your order', subtitle: 'Enter your order number to se
     <div style="max-width:720px;margin-inline:auto">
       <div class="checkout-card">
         <form method="get" action="/track" class="form-inline">
-          <div class="field" style="flex:1"><label for="track-num">Order number</label><input class="input" id="track-num" name="order" placeholder="e.g. ASB-12345678" value="${esc(num)}" required /></div>
+          <div class="field" style="flex:1"><label for="track-num">Order number</label><input class="input" id="track-num" name="order" placeholder="e.g. ASB-12345678" value="${esc(num)}" required /></div><div class="field" style="flex:1"><label for="track-phone">Last 4 digits of checkout phone</label><input class="input" id="track-phone" name="phone" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="e.g. 1234" value="${esc(phoneSuffix)}" required /></div>
           <button class="btn btn-primary" type="submit">${icon('search', 16)} Track</button>
         </form>
         ${num && !order ? `<div class="chip" style="background:var(--danger-soft);color:var(--danger);margin-top:18px;padding:10px 14px">${icon('info', 14)} We couldn’t find an order with that number. Please check and try again.</div>` : ''}
@@ -1448,7 +1450,7 @@ export function orderPage(order) {
           ${order.fulfilment === 'delivery' ? `<div><span>Address</span><span>${esc(order.address)}</span></div>` : ''}
           <div><span>Phone</span><span>${esc(order.customer.phone)}</span></div>
         </div>
-        <a class="btn btn-primary btn-block" href="/track?order=${encodeURIComponent(order.number)}" style="margin-top:18px">${icon('refresh', 16)} Track this order</a>
+        <a class="btn btn-primary btn-block" href="/track" style="margin-top:18px">${icon('refresh', 16)} Track this order</a>
         <a class="btn btn-ghost btn-block" href="/shop" style="margin-top:8px">Continue shopping</a>
         <p class="summary-note">Need help? Call ${esc(S().phoneIntl)} and quote your order number.</p>
       </div>
