@@ -27,3 +27,8 @@ Never paste database credentials into commits or chat messages. Do not publish p
 - Only then remove the JSON runtime path and make PostgreSQL mandatory in production.
 
 Until these steps pass, do not deploy production orders against PostgreSQL or scale the web service.
+
+
+## Runtime transaction model
+
+The current production adapter deliberately preserves the existing domain model while moving persistence into PostgreSQL transactions. The app_state row is the compatibility source of truth. Each state-changing request locks that row with SELECT FOR UPDATE, performs its domain changes against the request-local snapshot, then commits app_state and the relational projection together before the HTTP response is sent. This serializes writes and prevents concurrent checkouts from overselling stock. The cost is coarse-grained contention and a full relational projection refresh for each mutation. Before scaling traffic or replicas, replace this compatibility layer with fine-grained asynchronous repositories and product-row locking.
