@@ -15,3 +15,5 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+      - name: Build production container
+        run: docker build -t asaba-classic-supermarket:ci .
