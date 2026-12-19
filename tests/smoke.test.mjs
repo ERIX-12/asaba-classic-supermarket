@@ -83,6 +83,18 @@ after(() => {
   if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
+test('security headers are present and cross-origin writes are rejected', async () => {
+  const page = await get('/');
+  assert.equal(page.headers.get('x-frame-options'), 'DENY');
+  assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+  const blocked = await fetch(BASE + '/contact', {
+    method: 'POST',
+    headers: { origin: 'https://attacker.example', 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'name=Bad&phone=0700000000&message=blocked',
+  });
+  assert.equal(blocked.status, 403);
+});
+
 test('storefront pages render', async () => {
   for (const p of ['/', '/shop', '/categories', '/offers', '/about', '/contact', '/find-us', '/cart', '/checkout', '/faq', '/delivery', '/privacy', '/terms', '/track']) {
     const res = await get(p);
@@ -205,7 +217,16 @@ test('checkout creates a real order, prices it on the server and reserves stock'
   assert.equal(order.statusHistory.length, 1);
   assert.equal(db.products.find((p) => p.id === 'prd_001').stock, before - 2);
 
-  const track = await get(`/track?order=${order.number}`);
+  const accessToken = new URL(location, BASE).searchParams.get('access');
+  const privatePage = await get(`/order/${order.number}`);
+  assert.equal(privatePage.status, 404);
+  const confirmation = await get(`/order/${order.number}?access=${accessToken}`);
+  assert.equal(confirmation.status, 200);
+  assert.match(await confirmation.text(), /Order received/);
+
+  const trackWithoutPhone = await get(`/track?order=${order.number}`);
+  assert.doesNotMatch(await trackWithoutPhone.text(), /Order received/);
+  const track = await get(`/track?order=${order.number}&phone=0111`);
   assert.equal(track.status, 200);
   assert.match(await track.text(), /Order received/);
 });
