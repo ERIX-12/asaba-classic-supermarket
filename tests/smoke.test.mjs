@@ -209,7 +209,6 @@ test('checkout creates a real order, prices it on the server and reserves stock'
     name: 'Smoke Buyer',
     phone: '0772000111',
     fulfilment: 'pickup',
-    paymentMethod: 'mobile_money',
   });
   assert.equal(res.status, 303);
   const location = res.headers.get('location');
@@ -219,6 +218,7 @@ test('checkout creates a real order, prices it on the server and reserves stock'
   const order = db.orders[0];
   assert.equal(order.items.length, 1);
   assert.equal(order.total, order.subtotal);
+  assert.equal(order.paymentMethod, 'cash_on_delivery');
   assert.equal(order.paymentStatus, 'pending');
   assert.equal(order.statusHistory.length, 1);
   assert.equal(db.products.find((p) => p.id === 'prd_001').stock, before - 2);
