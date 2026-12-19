@@ -128,8 +128,10 @@ export async function initPostgres(initialState) {
     await client.query('SELECT pg_advisory_xact_lock($1)', [72819403]);
     const existing = await client.query('SELECT payload FROM app_state WHERE id=1');
     if (existing.rowCount) {
+      const snapshot = existing.rows[0].payload;
+      await syncRelationalProjection(client, snapshot);
       await client.query('COMMIT');
-      return existing.rows[0].payload;
+      return snapshot;
     }
     await persistSnapshot(client, initialState);
     await client.query("INSERT INTO app_migrations(version,name) VALUES(2,'request_scoped_postgres_runtime') ON CONFLICT(version) DO UPDATE SET name=EXCLUDED.name,applied_at=now()");
