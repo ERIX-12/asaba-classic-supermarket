@@ -147,9 +147,18 @@ export async function initPostgres(initialState) {
 
 export async function withPostgresRequest(req, handler) {
   if (!postgresEnabled) return handler();
+  const method = String(req.method || 'GET').toUpperCase();
+  let pathname = '';
+  try { pathname = new URL(req.url || '/', 'http://localhost').pathname; } catch {}
+  // Static assets and fixed metadata routes do not touch application state.
+  if (['GET', 'HEAD'].includes(method) &&
+      (/^\/(?:css|js|img|uploads)\//.test(pathname) ||
+       pathname === '/robots.txt' || pathname === '/manifest.webmanifest')) {
+    return handler();
+  }
   if (!pool) throw new Error('PostgreSQL pool has not been initialized.');
   const client = await pool.connect();
-  const write = !['GET', 'HEAD', 'OPTIONS'].includes(String(req.method || 'GET').toUpperCase());
+  const write = !['GET', 'HEAD', 'OPTIONS'].includes(method);
   try {
     await client.query('BEGIN');
     const result = await client.query(
