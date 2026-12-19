@@ -1141,11 +1141,11 @@ ${pageHero({ title: 'Checkout', subtitle: 'A few details and we’ll get your or
 
         <div class="checkout-step" data-step="3">
           <h2 style="font-size:1.35rem;margin-bottom:6px">Payment</h2>
-          <p style="color:var(--grey);font-size:0.9rem;margin-bottom:18px">Choose how you would like to pay. Our team confirms payment details with you before dispatch.</p>
+          <p style="color:var(--grey);font-size:0.9rem;margin-bottom:18px">Payment is arranged manually with our team. This checkout does not collect money or process online payments.</p>
           <div style="display:grid;gap:12px">
-            <label class="choice"><input type="radio" name="paymentMethod" value="mobile_money" checked /><span><strong>Mobile Money</strong><span>Pay by MTN or Airtel Mobile Money after confirmation.</span></span></label>
-            <label class="choice"><input type="radio" name="paymentMethod" value="card" /><span><strong>Debit / credit card</strong><span>A secure payment link is shared by our team. Card details are never collected here.</span></span></label>
-            <label class="choice"><input type="radio" name="paymentMethod" value="cash_on_delivery" /><span><strong>Cash on delivery</strong><span>Available where approved by management.</span></span></label>
+            <label class="choice"><input type="radio" name="paymentMethod" value="mobile_money" /><span><strong>Mobile Money (manual)</strong><span>Our team will contact you with MTN or Airtel payment instructions. Your order remains unpaid until staff verify payment.</span></span></label>
+            <label class="choice"><input type="radio" name="paymentMethod" value="card" /><span><strong>Card (arranged manually)</strong><span>Contact from our team is required to arrange payment. Card details are never collected on this website.</span></span></label>
+            <label class="choice"><input type="radio" name="paymentMethod" value="cash_on_delivery" checked /><span><strong>Cash on delivery</strong><span>Pay in cash when your order is delivered, where delivery is available.</span></span></label>
           </div>
           <div class="field full" style="margin-top:18px"><label for="co-discount">Promo code</label><input class="input" id="co-discount" name="discount" maxlength="30" placeholder="e.g. WELCOME10" /></div>
           <input type="hidden" name="items" id="checkoutItems" />
