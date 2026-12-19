@@ -23,15 +23,16 @@ This deployment uses Docker Compose, the existing Node.js application, a persist
 1. Clone the repository and check out the approved release branch.
 2. Copy .env.example to .env.
 3. Set DOMAIN to the real domain, ADMIN_EMAIL to the owner's administrator email, ADMIN_PASSWORD to a unique random password of at least 16 characters, SESSION_SECRET to a random secret of at least 64 characters, and NODE_ENV=production.
-4. Keep .env private; never commit it or paste its secrets into support chats.
-5. Confirm DNS points to the VPS before starting Caddy.
+4. Replace POSTGRES_PASSWORD with a unique random hexadecimal password and update DATABASE_URL so its password exactly matches POSTGRES_PASSWORD. Use a hex value to avoid URL-escaping problems.
+5. Keep .env private; never commit it or paste its secrets into support chats.
+6. Confirm DNS points to the VPS before starting Caddy.
 
 Generate secrets on the VPS with:
 
     openssl rand -hex 32
     openssl rand -base64 48
 
-Use separate generated values for SESSION_SECRET and ADMIN_PASSWORD.
+Use separate generated values for POSTGRES_PASSWORD, SESSION_SECRET and ADMIN_PASSWORD. Put the same POSTGRES_PASSWORD value into the password portion of DATABASE_URL.
 
 ## Start
 
