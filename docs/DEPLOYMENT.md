@@ -4,9 +4,9 @@ This deployment uses Docker Compose, the existing Node.js application, a persist
 
 ## Important current limitations
 
-- PostgreSQL 17 is provisioned on a private Docker network and the JSON-to-relational importer is available. However, the live HTTP application still uses DATA_DIR/db.json; PostgreSQL is not yet the runtime database. Do not treat this as a completed database cutover.
-- The current app remains single-process/single-instance. Do not scale the web service to multiple replicas or place the JSON file on an ordinary shared network filesystem.
-- The importer is a one-time, transactional migration tool, not a live synchronization mechanism. See db/README.md.
+- PostgreSQL 17 is the required production runtime database. The HTTP server loads a request-scoped snapshot from the PostgreSQL app_state row and commits mutations asynchronously. State-changing requests lock that row, so order creation, stock reservation, cancellation and the normalized relational projection commit atomically.
+- The current compatibility repository serializes all writes through one app_state row and rebuilds the normalized projection in the same transaction. This is safe for the current single-instance, modest-volume launch but is deliberately conservative and is not the final high-throughput, fine-grained repository design. Keep one web replica until the repository is further decomposed and shared rate limiting/uploads are addressed.
+- The JSON importer remains a one-time migration/recovery tool. PostgreSQL is authoritative at runtime; the legacy JSON file is only used to bootstrap an empty database and is not updated on live writes. See db/README.md.
 - The payment gateway is deliberately deferred. Checkout currently offers cash on delivery by default and manual Mobile Money/card arrangements only; the website does not collect or process online payments. Staff must verify any manual payment before marking an order paid. Automated email delivery is also not integrated.
 - A Docker volume is persistence, not a backup. Configure off-server backups before accepting real customer orders.
 - The exact store map pin, opening hours, reviews and business claims must be verified by management.
@@ -47,14 +47,14 @@ Run `bash scripts/backup-postgres.sh` from the deployment directory. It captures
 
 ## Release gate — current status
 
-**This repository is not yet approved for production orders.** The production Compose file starts PostgreSQL, but the live Node.js application still uses the JSON data file. The database importer is a migration utility, not a runtime adapter. Do not assume PostgreSQL is receiving customer or inventory writes.
+**PostgreSQL runtime cutover is implemented on this branch but still requires final CI verification and an operational deployment drill.** The application now requires DATABASE_URL in production, initializes the schema, loads state from PostgreSQL, and runs state-changing HTTP requests in database transactions. The app_state row is the compatibility source of truth; categories, products, customers, staff, orders, order items, payments and inventory movements are synchronised transactionally.
 
-The current CI validates the existing application smoke suite, PostgreSQL schema/import path and container build. It does not prove a PostgreSQL-backed checkout, concurrency safety, payment settlement or real VPS deployment.
+Writes are currently serialized by a row lock on app_state. This prevents lost updates and overselling across concurrent checkout requests, but it limits write throughput. Do not scale the web service horizontally until the snapshot compatibility layer is replaced with fine-grained asynchronous repositories and shared rate limiting is configured. CI now tests the HTTP smoke suite against both JSON development storage and a separate PostgreSQL runtime database.
 
 ## Before public launch
 
-- Complete and test an asynchronous PostgreSQL repository across storefront, account, authentication, admin and checkout routes; remove the JSON runtime dependency only after migration/reconciliation tests pass.
-- Implement checkout and order cancellation as transactions with row locks/conditional stock updates and idempotent payment events.
+- Replace the compatibility snapshot repository with fine-grained asynchronous repositories as traffic grows; preserve the transactional contract and add per-product row locks/conditional stock updates.
+- Add idempotent payment events and signed webhooks when a payment provider is selected. Payment gateway integration is intentionally deferred.
 - Run the CI workflow and all tests successfully.
 - Confirm the production administrator credentials are unique and stored securely.
 - Verify HTTPS, cookies, order privacy, customer registration, checkout, inventory and cancellation flows.
