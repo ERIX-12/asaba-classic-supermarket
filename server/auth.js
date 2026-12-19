@@ -8,6 +8,9 @@ const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), '.data');
 const SECRET_FILE = path.join(DATA_DIR, 'session.secret');
 
 function secret() {
+  if (process.env.NODE_ENV === 'production' && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 64)) {
+    throw new Error('Production startup blocked: SESSION_SECRET must be set to at least 64 characters.');
+  }
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(SECRET_FILE)) {
