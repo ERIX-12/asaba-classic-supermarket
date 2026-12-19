@@ -43,7 +43,7 @@ Caddy obtains and renews the TLS certificate automatically after DNS and firewal
 
 ## Backups
 
-Run `bash scripts/backup-postgres.sh` from the deployment directory. It captures both the provisioned PostgreSQL database and the current JSON-backed `/data` volume (including session secret and uploads). Copy all generated files to encrypted off-server storage, retain multiple generations, and periodically test restore to a separate environment. The matching restore helper `scripts/restore-postgres.sh` is destructive and requires explicit confirmation; it restores PostgreSQL only. Restore the app-data archive separately using a controlled maintenance procedure. Never store the only backup on the VPS.
+Run `bash scripts/backup-postgres.sh` from the deployment directory. It captures the PostgreSQL database and the `/data` app volume (session secret, bootstrap JSON snapshot and uploaded assets). PostgreSQL contains the live application state; the JSON file is not updated by live writes. Copy all generated files to encrypted off-server storage, retain multiple generations, and periodically test restore to a separate environment. The matching restore helper `scripts/restore-postgres.sh` is destructive and requires explicit confirmation; it restores PostgreSQL only. Restore the app-data archive separately using a controlled maintenance procedure. Never store the only backup on the VPS.
 
 ## Release gate — current status
 
