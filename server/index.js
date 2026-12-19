@@ -1,4 +1,4 @@
-// Asaba Classic Supermarket — HTTP server (zero-dependency Node).
+// Asaba Classic Supermarket — Node.js HTTP server with PostgreSQL persistence.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +18,9 @@ import {
   audit,
   now,
   slugify,
+  replaceCache,
 } from './data.js';
+import { initPostgres, withPostgresRequest, commitPostgresRequest, closePostgres } from './postgres.js';
 import * as pages from './pages.js';
 import { esc, money } from './layout.js';
 import { adminLoginPage, adminDashboardPage } from './admin.js';
@@ -63,17 +65,21 @@ const MIME = {
 
 /* ------------------------------ helpers ------------------------------ */
 
-function send(res, status, body, headers = {}) {
+async function send(res, status, body, headers = {}) {
+  await commitPostgresRequest();
+  if (res.writableEnded || res.destroyed) return;
   res.writeHead(status, { 'X-Content-Type-Options': 'nosniff', ...headers });
   res.end(body);
 }
-function html(res, body, status = 200, headers = {}) {
-  send(res, status, body, { 'Content-Type': 'text/html; charset=utf-8', ...headers });
+async function html(res, body, status = 200, headers = {}) {
+  return send(res, status, body, { 'Content-Type': 'text/html; charset=utf-8', ...headers });
 }
-function json(res, data, status = 200, headers = {}) {
-  send(res, status, JSON.stringify(data), { 'Content-Type': 'application/json; charset=utf-8', ...headers });
+async function json(res, data, status = 200, headers = {}) {
+  return send(res, status, JSON.stringify(data), { 'Content-Type': 'application/json; charset=utf-8', ...headers });
 }
-function redirect(res, location, headers = {}) {
+async function redirect(res, location, headers = {}) {
+  await commitPostgresRequest();
+  if (res.writableEnded || res.destroyed) return;
   res.writeHead(303, { Location: location, ...headers });
   res.end();
 }
@@ -221,7 +227,7 @@ function int(v, min = 0, max = 10_000_000) {
 
 /* ------------------------------ routing ------------------------------ */
 
-const server = http.createServer(async (req, res) => {
+const server = http.createServer((req, res) => withPostgresRequest(req, async () => {
   let url;
   try {
     url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -231,6 +237,29 @@ const server = http.createServer(async (req, res) => {
   const pathname = decodeURIComponent(url.pathname);
   const method = req.method || 'GET';
   const query = url.searchParams;
+
+  // Baseline browser security headers. TLS is terminated at the reverse proxy in production.
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+
+  // Same-origin validation for browser state-changing requests (defence in depth with SameSite cookies).
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const origin = req.headers.origin;
+    if (origin) {
+      let parsedOrigin;
+      try { parsedOrigin = new URL(origin); } catch { return send(res, 403, 'Invalid request origin'); }
+      if (parsedOrigin.host !== req.headers.host || !['http:', 'https:'].includes(parsedOrigin.protocol)) {
+        return send(res, 403, 'Cross-origin request blocked');
+      }
+    }
+    if (req.headers['sec-fetch-site'] === 'cross-site') return send(res, 403, 'Cross-site request blocked');
+  }
 
   try {
     // ---- static assets ----
@@ -1099,7 +1128,15 @@ const server = http.createServer(async (req, res) => {
 
       if (pathname.startsWith('/order/')) {
         const order = orderByNumber(pathname.slice('/order/'.length));
-        return order ? html(res, pages.orderPage(order)) : html(res, pages.notFound(), 404);
+        if (!order) return html(res, pages.notFound(), 404);
+        const admin = currentAdmin(req);
+        const user = currentUser(req);
+        const supplied = query.get('access') || '';
+        const suppliedHash = crypto.createHash('sha256').update(supplied).digest('hex');
+        const tokenMatches = Boolean(order.accessTokenHash && supplied && crypto.timingSafeEqual(Buffer.from(suppliedHash), Buffer.from(order.accessTokenHash)));
+        const accountMatches = Boolean(user && order.userId && user.id === order.userId);
+        if (!admin && !tokenMatches && !accountMatches) return html(res, pages.notFound(), 404);
+        return html(res, pages.orderPage(order));
       }
 
       if (pathname === '/admin') {
@@ -1202,10 +1239,13 @@ const server = http.createServer(async (req, res) => {
       }
 
       const total = Math.max(0, subtotal + deliveryFee - discount);
-      const paymentMethod = ['mobile_money', 'card', 'cash_on_delivery'].includes(b.paymentMethod) ? b.paymentMethod : 'mobile_money';
+      const paymentMethod = ['mobile_money', 'card', 'cash_on_delivery'].includes(b.paymentMethod) ? b.paymentMethod : 'cash_on_delivery';
       const paymentLabel = { mobile_money: 'Mobile Money', card: 'Card (arranged)', cash_on_delivery: 'Cash on delivery' }[paymentMethod];
 
+      const orderAccessToken = crypto.randomBytes(32).toString('base64url');
+      const orderAccessTokenHash = crypto.createHash('sha256').update(orderAccessToken).digest('hex');
       const order = createOrder({
+        accessTokenHash: orderAccessTokenHash,
         customer: {
           name,
           phone,
@@ -1228,19 +1268,51 @@ const server = http.createServer(async (req, res) => {
         userId: (currentUser(req) || {}).id || null,
       });
 
-      return redirect(res, `/order/${order.number}`);
+      return redirect(res, `/order/${order.number}?access=${encodeURIComponent(orderAccessToken)}`);
     }
 
     return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
   } catch (err) {
     console.error('Request error:', err);
-    if (!res.headersSent) send(res, 500, 'Something went wrong', { 'Content-Type': 'text/plain' });
+    if (!res.headersSent) return send(res, 500, 'Something went wrong', { 'Content-Type': 'text/plain' });
   }
+}).catch((err) => {
+  console.error('Database request failed:', err);
+  if (!res.headersSent && !res.destroyed) {
+    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+    res.end('Service temporarily unavailable');
+  }
+}));
+
+async function startServer() {
+  if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL) {
+    throw new Error('Production startup blocked: DATABASE_URL must point to the private PostgreSQL service.');
+  }
+  const state = await initPostgres(db());
+  replaceCache(state);
+  if (process.env.DATABASE_URL) {
+    await withPostgresRequest({ method: 'POST' }, async () => seedAdmin());
+  } else {
+    seedAdmin();
+  }
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Asaba Classic Supermarket running on http://0.0.0.0:${PORT}`);
+    console.log(`Data directory: ${DATA_DIR}`);
+    console.log(process.env.DATABASE_URL ? 'Storage: PostgreSQL' : 'Storage: local JSON (development only)');
+  });
+}
+
+startServer().catch(async (error) => {
+  console.error('Startup failed:', error);
+  await closePostgres().catch(() => {});
+  process.exitCode = 1;
 });
 
-seedAdmin();
-
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Asaba Classic Supermarket running on http://0.0.0.0:${PORT}`);
-  console.log(`Data directory: ${DATA_DIR}`);
-});
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    server.close(async () => {
+      await closePostgres().catch((error) => console.error('PostgreSQL shutdown error:', error));
+      process.exit(0);
+    });
+  });
+}

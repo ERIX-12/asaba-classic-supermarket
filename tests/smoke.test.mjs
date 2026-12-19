@@ -21,6 +21,20 @@ let dataDir;
 let adminCookie = '';
 let customerCookie = '';
 
+async function readSnapshot() {
+  if (process.env.DATABASE_URL) {
+    const pg = await import('pg');
+    const pool = new pg.default.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+    try {
+      const result = await pool.query('SELECT payload FROM app_state WHERE id=1');
+      return result.rows[0]?.payload;
+    } finally {
+      await pool.end();
+    }
+  }
+  return JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8'));
+}
+
 // A throwaway password for the admin seeded into this run's temp DATA_DIR, so
 // the test never contains a credential literal.
 const ADMIN_EMAIL = 'admin@asabaclassic.local';
@@ -83,10 +97,28 @@ after(() => {
   if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-test('storefront pages render', async () => {
+test('security headers are present and cross-origin writes are rejected', async () => {
+  const page = await get('/');
+  assert.equal(page.headers.get('x-frame-options'), 'DENY');
+  assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+  const blocked = await fetch(BASE + '/contact', {
+    method: 'POST',
+    headers: { origin: 'https://attacker.example', 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'name=Bad&phone=0700000000&message=blocked',
+  });
+  assert.equal(blocked.status, 403);
+});
+
+test('storefront pages render and checkout clearly identifies manual payment', async () => {
   for (const p of ['/', '/shop', '/categories', '/offers', '/about', '/contact', '/find-us', '/cart', '/checkout', '/faq', '/delivery', '/privacy', '/terms', '/track']) {
     const res = await get(p);
     assert.equal(res.status, 200, `${p} should render`);
+    if (p === '/checkout') {
+      const html = await res.text();
+      assert.match(html, /does not collect money or process online payments/i);
+      assert.match(html, /value="cash_on_delivery" checked/);
+      assert.match(html, /Mobile Money \(manual\)/);
+    }
   }
 });
 
@@ -185,27 +217,36 @@ test('category delete is refused while products use it', async () => {
 });
 
 test('checkout creates a real order, prices it on the server and reserves stock', async () => {
-  const before = JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8')).products.find((p) => p.id === 'prd_001').stock;
+  const before = (await readSnapshot()).products.find((p) => p.id === 'prd_001').stock;
   const res = await postForm('/checkout', {
     items: JSON.stringify([{ id: 'prd_001', qty: 2 }]),
     name: 'Smoke Buyer',
     phone: '0772000111',
     fulfilment: 'pickup',
-    paymentMethod: 'mobile_money',
   });
   assert.equal(res.status, 303);
   const location = res.headers.get('location');
   assert.match(location, /^\/order\/ASB-/);
 
-  const db = JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8'));
+  const db = await readSnapshot();
   const order = db.orders[0];
   assert.equal(order.items.length, 1);
   assert.equal(order.total, order.subtotal);
+  assert.equal(order.paymentMethod, 'cash_on_delivery');
   assert.equal(order.paymentStatus, 'pending');
   assert.equal(order.statusHistory.length, 1);
   assert.equal(db.products.find((p) => p.id === 'prd_001').stock, before - 2);
 
-  const track = await get(`/track?order=${order.number}`);
+  const accessToken = new URL(location, BASE).searchParams.get('access');
+  const privatePage = await get(`/order/${order.number}`);
+  assert.equal(privatePage.status, 404);
+  const confirmation = await get(`/order/${order.number}?access=${accessToken}`);
+  assert.equal(confirmation.status, 200);
+  assert.match(await confirmation.text(), /Order received/);
+
+  const trackWithoutPhone = await get(`/track?order=${order.number}`);
+  assert.doesNotMatch(await trackWithoutPhone.text(), /Order received/);
+  const track = await get(`/track?order=${order.number}&phone=0111`);
   assert.equal(track.status, 200);
   assert.match(await track.text(), /Order received/);
 });
@@ -227,7 +268,7 @@ test('checkout refuses quantities above stock and asks for details', async () =>
 test('order status changes are recorded and cancellation returns stock', async () => {
   const orders = await adminJson('/api/admin/orders');
   const order = orders.body.orders[0];
-  const stockBefore = JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8')).products.find((p) => p.id === 'prd_001').stock;
+  const stockBefore = (await readSnapshot()).products.find((p) => p.id === 'prd_001').stock;
 
   const assigned = await adminJson(`/api/admin/orders/${order.id}`, 'PATCH', { assignedTo: 'Rider A', adminNotes: 'Call on arrival' });
   assert.equal(assigned.body.order.assignedTo, 'Rider A');
@@ -238,11 +279,41 @@ test('order status changes are recorded and cancellation returns stock', async (
   assert.equal(cancelled.status, 200);
   assert.deepEqual(cancelled.body.order.statusHistory.map((h) => h.status), ['pending', 'processing', 'cancelled']);
 
-  const stockAfter = JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8')).products.find((p) => p.id === 'prd_001').stock;
+  const stockAfter = (await readSnapshot()).products.find((p) => p.id === 'prd_001').stock;
   assert.equal(stockAfter, stockBefore + 2);
 
   const reopen = await adminJson(`/api/admin/orders/${order.id}`, 'PATCH', { status: 'pending' });
   assert.equal(reopen.status, 409);
+});
+
+test('concurrent checkout requests cannot oversell inventory', async () => {
+  const before = await readSnapshot();
+  const initialStock = before.products.find((p) => p.id === 'prd_001').stock;
+  const beforeOrders = before.orders.length;
+  assert.ok(initialStock >= 6);
+
+  const payload = {
+    items: JSON.stringify([{ id: 'prd_001', qty: 6 }]),
+    name: 'Concurrent Buyer',
+    phone: '0700000111',
+    email: 'concurrent@example.test',
+    fulfilment: 'pickup',
+    paymentMethod: 'cash_on_delivery',
+  };
+  const results = await Promise.all([postForm('/checkout', payload), postForm('/checkout', payload)]);
+  const locations = results.map((r) => r.headers.get('location') || '');
+  assert.equal(locations.filter((v) => v.startsWith('/order/')).length, 1);
+  assert.equal(locations.filter((v) => v === '/cart?adjusted=1').length, 1);
+
+  const after = await readSnapshot();
+  assert.equal(after.orders.length, beforeOrders + 1);
+  assert.equal(after.products.find((p) => p.id === 'prd_001').stock, initialStock - 6);
+  const created = after.orders.find((o) => !before.orders.some((old) => old.id === o.id));
+  assert.ok(created);
+  const cancelled = await adminJson(`/api/admin/orders/${created.id}`, 'PATCH', { status: 'cancelled' });
+  assert.equal(cancelled.status, 200);
+  const restored = await readSnapshot();
+  assert.equal(restored.products.find((p) => p.id === 'prd_001').stock, initialStock);
 });
 
 test('role permissions are enforced on the server', async () => {
@@ -272,6 +343,67 @@ test('contact form stores a message for staff', async () => {
   assert.equal(res.status, 303);
   const messages = await adminJson('/api/admin/messages');
   assert.ok(messages.body.messages.some((m) => m.message === 'Do you stock brown bread?'));
+});
+
+test('PostgreSQL normalized projection matches the committed application snapshot', { skip: !process.env.DATABASE_URL }, async () => {
+  const snapshot = await readSnapshot();
+  const pg = await import('pg');
+  const pool = new pg.default.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  try {
+    const counts = await pool.query(`
+      SELECT
+        (SELECT count(*)::int FROM categories) AS categories,
+        (SELECT count(*)::int FROM products) AS products,
+        (SELECT count(*)::int FROM orders) AS orders,
+        (SELECT count(*)::int FROM order_items) AS order_items,
+        (SELECT count(*)::int FROM payments) AS payments,
+        (SELECT count(*)::int FROM inventory_movements) AS inventory_movements
+    `);
+    const row = counts.rows[0];
+    assert.equal(row.categories, snapshot.categories.length);
+    assert.equal(row.products, snapshot.products.length);
+    assert.equal(row.orders, snapshot.orders.length);
+    assert.equal(row.order_items, snapshot.orders.reduce((n, order) => n + (order.items || []).length, 0));
+    assert.equal(row.payments, snapshot.orders.reduce((n, order) => n + (order.payments || []).length, 0));
+    assert.equal(row.inventory_movements, snapshot.stockMovements.length);
+
+    const products = await pool.query('SELECT id, stock FROM products ORDER BY id');
+    for (const product of products.rows) {
+      assert.equal(product.stock, snapshot.products.find((item) => item.id === product.id)?.stock);
+    }
+  } finally {
+    await pool.end();
+  }
+});
+
+test('PostgreSQL application state survives a server restart', { skip: !process.env.DATABASE_URL }, async () => {
+  const before = await readSnapshot();
+  const previous = child;
+  await new Promise((resolve) => {
+    if (previous.exitCode !== null || previous.signalCode !== null) return resolve();
+    previous.once('exit', resolve);
+    previous.kill('SIGTERM');
+  });
+
+  child = spawn(process.execPath, ['server/index.js'], {
+    cwd: ROOT,
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_EMAIL, ADMIN_PASSWORD },
+    stdio: 'ignore',
+  });
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try {
+      const response = await fetch(BASE + '/');
+      if (response.ok) { ready = true; break; }
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  assert.equal(ready, true, 'server should restart successfully against the existing PostgreSQL database');
+  const after = await readSnapshot();
+  assert.equal(after.orders.length, before.orders.length);
+  assert.equal(after.products.length, before.products.length);
+  assert.deepEqual(after.orders.map((order) => order.id), before.orders.map((order) => order.id));
 });
 
 test('protected staff pages redirect anonymous visitors', async () => {

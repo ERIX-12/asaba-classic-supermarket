@@ -1141,11 +1141,11 @@ ${pageHero({ title: 'Checkout', subtitle: 'A few details and we’ll get your or
 
         <div class="checkout-step" data-step="3">
           <h2 style="font-size:1.35rem;margin-bottom:6px">Payment</h2>
-          <p style="color:var(--grey);font-size:0.9rem;margin-bottom:18px">Choose how you would like to pay. Our team confirms payment details with you before dispatch.</p>
+          <p style="color:var(--grey);font-size:0.9rem;margin-bottom:18px">Payment is arranged manually with our team. This checkout does not collect money or process online payments.</p>
           <div style="display:grid;gap:12px">
-            <label class="choice"><input type="radio" name="paymentMethod" value="mobile_money" checked /><span><strong>Mobile Money</strong><span>Pay by MTN or Airtel Mobile Money after confirmation.</span></span></label>
-            <label class="choice"><input type="radio" name="paymentMethod" value="card" /><span><strong>Debit / credit card</strong><span>A secure payment link is shared by our team. Card details are never collected here.</span></span></label>
-            <label class="choice"><input type="radio" name="paymentMethod" value="cash_on_delivery" /><span><strong>Cash on delivery</strong><span>Available where approved by management.</span></span></label>
+            <label class="choice"><input type="radio" name="paymentMethod" value="mobile_money" /><span><strong>Mobile Money (manual)</strong><span>Our team will contact you with MTN or Airtel payment instructions. Your order remains unpaid until staff verify payment.</span></span></label>
+            <label class="choice"><input type="radio" name="paymentMethod" value="card" /><span><strong>Card (arranged manually)</strong><span>Contact from our team is required to arrange payment. Card details are never collected on this website.</span></span></label>
+            <label class="choice"><input type="radio" name="paymentMethod" value="cash_on_delivery" checked /><span><strong>Cash on delivery</strong><span>Pay in cash when your order is delivered, where delivery is available.</span></span></label>
           </div>
           <div class="field full" style="margin-top:18px"><label for="co-discount">Promo code</label><input class="input" id="co-discount" name="discount" maxlength="30" placeholder="e.g. WELCOME10" /></div>
           <input type="hidden" name="items" id="checkoutItems" />
@@ -1367,7 +1367,9 @@ export function timeline(order) {
 
 export function track(query) {
   const num = (query.get('order') || '').trim();
-  const order = num ? orderByNumber(num) : null;
+  const phoneSuffix = (query.get('phone') || '').replace(/\\D/g, '').slice(-4);
+  const candidate = num ? orderByNumber(num) : null;
+  const order = candidate && phoneSuffix && candidate.customer.phone.replace(/\\D/g, '').endsWith(phoneSuffix) ? candidate : null;
   const body = `
 ${pageHero({ title: 'Track your order', subtitle: 'Enter your order number to see the latest status.', crumbs: [{ label: 'Track Order' }] })}
 <section class="section">
@@ -1375,7 +1377,7 @@ ${pageHero({ title: 'Track your order', subtitle: 'Enter your order number to se
     <div style="max-width:720px;margin-inline:auto">
       <div class="checkout-card">
         <form method="get" action="/track" class="form-inline">
-          <div class="field" style="flex:1"><label for="track-num">Order number</label><input class="input" id="track-num" name="order" placeholder="e.g. ASB-12345678" value="${esc(num)}" required /></div>
+          <div class="field" style="flex:1"><label for="track-num">Order number</label><input class="input" id="track-num" name="order" placeholder="e.g. ASB-12345678" value="${esc(num)}" required /></div><div class="field" style="flex:1"><label for="track-phone">Last 4 digits of checkout phone</label><input class="input" id="track-phone" name="phone" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="e.g. 1234" value="${esc(phoneSuffix)}" required /></div>
           <button class="btn btn-primary" type="submit">${icon('search', 16)} Track</button>
         </form>
         ${num && !order ? `<div class="chip" style="background:var(--danger-soft);color:var(--danger);margin-top:18px;padding:10px 14px">${icon('info', 14)} We couldn’t find an order with that number. Please check and try again.</div>` : ''}
@@ -1448,7 +1450,7 @@ export function orderPage(order) {
           ${order.fulfilment === 'delivery' ? `<div><span>Address</span><span>${esc(order.address)}</span></div>` : ''}
           <div><span>Phone</span><span>${esc(order.customer.phone)}</span></div>
         </div>
-        <a class="btn btn-primary btn-block" href="/track?order=${encodeURIComponent(order.number)}" style="margin-top:18px">${icon('refresh', 16)} Track this order</a>
+        <a class="btn btn-primary btn-block" href="/track" style="margin-top:18px">${icon('refresh', 16)} Track this order</a>
         <a class="btn btn-ghost btn-block" href="/shop" style="margin-top:8px">Continue shopping</a>
         <p class="summary-note">Need help? Call ${esc(S().phoneIntl)} and quote your order number.</p>
       </div>

@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { requestContext } from './postgres.js';
 
 const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), '.data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
@@ -256,6 +257,8 @@ function migrate(d) {
 }
 
 export function db() {
+  const context = requestContext();
+  if (context) return context.state;
   if (cache) return cache;
   ensure();
   cache = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
@@ -264,10 +267,20 @@ export function db() {
 }
 
 export function save() {
+  const context = requestContext();
+  if (context) {
+    context.dirty = true;
+    return;
+  }
   if (!cache) return;
   const tmp = `${DB_FILE}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(cache, null, 2));
   fs.renameSync(tmp, DB_FILE);
+}
+
+export function replaceCache(state) {
+  cache = state;
+  return cache;
 }
 
 export function nextId(prefix) {

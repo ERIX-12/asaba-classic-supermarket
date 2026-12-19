@@ -138,3 +138,52 @@ and pagination on the admin order list once volumes grow.
 See `docs/TESTING.md` for the commands and results (admin API matrix, role
 enforcement, order lifecycle, stock guards, review moderation, responsive
 checks).
+
+
+---
+
+## 10. Production-readiness hardening pass (2026-12-19)
+
+Implemented on the separate `production-readiness` branch:
+
+- Removed the publicly known fallback administrator credentials. Production bootstrap now refuses to create the first administrator unless `ADMIN_EMAIL` and a password of at least 16 characters are explicitly supplied.
+- Production session signing now requires an explicit `SESSION_SECRET` of at least 64 characters. Production session cookies include the `Secure` attribute.
+- Added baseline response headers: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Resource-Policy`; production also emits HSTS.
+- Added same-origin/Fetch Metadata checks to reject browser cross-site state-changing requests when request origin metadata is present.
+- Order confirmation pages now require a random high-entropy access token (stored as a SHA-256 hash), an authenticated owning customer account, or staff access. The raw access token is not stored.
+- Public order tracking now requires the order number plus the last four digits of the checkout phone number.
+- Added a non-root Node 22 Docker image, production Compose topology, Caddy HTTPS reverse proxy configuration, a VPS deployment runbook and GitHub Actions test/container-build workflow.
+
+### Remaining release gates
+
+- The production runtime now uses PostgreSQL with asynchronous request-boundary transactions and transactional persistence. The legacy domain functions still operate on a request-scoped in-memory snapshot for compatibility; all writes lock app_state and commit the snapshot plus relational projection atomically. This is safe but coarse-grained, so a future scale-up must replace it with per-entity asynchronous repositories and row-level inventory locks.
+- The payment gateway is intentionally deferred. Checkout defaults to cash on delivery; Mobile Money and card are manual arrangements only. No online payment is collected or processed, and staff must verify payment before marking an order paid.
+- Email provider integration and automated password-reset delivery are not complete.
+- Rate limiting remains in-memory and is not suitable for multiple replicas.
+- A strict Content Security Policy has not been enabled because the current templates contain inline scripts/styles; it needs a nonce/hash-based rollout and browser testing.
+- Off-server automated backups, monitoring/alerting, restore drill and penetration testing still require operational setup.
+- Real domain, business contact information, store location, hours, payment account credentials and legal policy review require owner confirmation.
+
+### Verification
+
+Earlier verification run `50515312529` predates the PostgreSQL runtime cutover. The current branch adds separate PostgreSQL-backed HTTP and container-build CI checks; use the latest run linked from the repository Actions tab for release evidence. Automated tests are not a penetration test or proof of production readiness.
+
+## 11. PostgreSQL migration and deployment controls (2026-12-19)
+
+- Added a relational importer that writes categories, products, customers, staff, orders, order items, payment records and stock movements in one transaction, retains the source JSON snapshot for reconciliation, and validates row counts before commit.
+- Added PostgreSQL 17 to the private Compose network. PostgreSQL has no published host port.
+- CI now provisions PostgreSQL 17, applies the schema, runs a representative relational import and verifies imported rows before running the existing HTTP smoke tests and building the container.
+- Added Docker build-context exclusions for environment secrets, runtime data, backups and local dependencies.
+- Added backup and guarded PostgreSQL restore helpers. The backup helper also archives the current JSON-backed /data volume; off-server storage and restore drills remain operational tasks.
+
+**Historical status at the time of this section:** the live application was still JSON-backed. This status was superseded by the PostgreSQL runtime transaction layer in section 12 below.
+
+The payment provider, signed webhook secrets, email delivery, real domain/DNS, VPS access, management-verified business details, legal review, monitoring and an off-server restore drill also require external configuration or owner action.
+
+## 12. PostgreSQL runtime transaction layer (2026-12-19)
+
+- Production startup now fails closed without DATABASE_URL. The application initializes the PostgreSQL schema and uses app_state as the canonical compatibility snapshot.
+- Each HTTP request reads its own PostgreSQL snapshot. State-changing requests acquire SELECT ... FOR UPDATE on app_state; the application commits the updated snapshot and normalized relational projection in one transaction before sending the response.
+- Checkout stock validation and order creation therefore run against a serialized, current snapshot. Concurrent checkout requests cannot both reserve the same units. Order cancellation and stock restoration use the same transaction boundary.
+- CI now runs the HTTP smoke suite against both the JSON development adapter and a separate PostgreSQL runtime database, including a concurrent-checkout oversell test.
+- The trade-off is coarse-grained write serialization and full projection refresh per mutation. This is a safe compatibility cutover for the current modest-volume single-instance deployment, not a claim of a high-throughput normalized repository. Further scale requires per-entity async repositories, row-level product locks and performance/concurrency testing.
