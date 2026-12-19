@@ -73,20 +73,24 @@ notice disappears.
 
 ## Data layer
 
-`server/data.js` is a JSON store (written to `DATA_DIR`) with the same shape as
-the documented relational model: `users`, `staff`, `categories`, `products`,
-`orders` (with `items`, `payments`, `statusHistory`), `discounts`, `reviews`,
-`messages`, `subscribers`, `stockMovements`, `settings`, `auditLogs`.
+Production uses PostgreSQL 17 through `server/postgres.js`. The HTTP server
+loads a request-scoped snapshot asynchronously from the `app_state` row. Mutating
+requests lock that row with `SELECT ... FOR UPDATE`; the updated snapshot and its
+relational projection (categories, products, customers, staff, orders, order items,
+payments and inventory movements) commit in one transaction before the response
+is sent. This prevents lost updates and concurrent checkout overselling.
 
-An existing store is migrated in place on start (`meta.version` 2 → 3): sample
-reviews are removed, order histories and stock movements are initialised.
+The compatibility layer keeps existing domain functions working against a
+request-local snapshot. It serializes writes globally and refreshes the relational
+projection per mutation. This is a conservative initial production design for
+modest traffic, not a high-throughput normalized repository. Before scaling, move
+to fine-grained asynchronous repositories and product-row inventory locks.
 
-To move to PostgreSQL, replace the query helpers in `server/data.js` with SQL
-equivalents — routes and pages do not change. Suggested tables: `users`,
-`customer_profiles`, `staff_roles`, `permissions`, `products`, `categories`,
-`product_images`, `inventory`, `inventory_movements`, `orders`, `order_items`,
-`payments`, `addresses`, `discounts`, `reviews`, `notifications`,
-`newsletter_subscribers`, `contact_messages`, `store_settings`, `audit_logs`.
+Without `DATABASE_URL`, local development uses the JSON adapter. In production,
+startup fails closed unless `DATABASE_URL` is configured. On an empty database,
+the existing `DATA_DIR/db.json` snapshot bootstraps PostgreSQL; once
+`app_state` exists, PostgreSQL is authoritative. See
+[`db/README.md`](db/README.md) and [the deployment runbook](docs/DEPLOYMENT.md).
 
 ## Security
 
