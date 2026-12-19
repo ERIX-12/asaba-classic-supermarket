@@ -157,7 +157,7 @@ Implemented on the separate `production-readiness` branch:
 ### Still open — do not deploy as a complete e-commerce production system yet
 
 - JSON file storage remains single-instance and is not a substitute for PostgreSQL. The current synchronous data API must be refactored before a proper PostgreSQL adapter can be introduced.
-- MTN Mobile Money, Airtel Money, card processing and signed payment webhooks are not integrated. Payment must not be represented as automatically processed.
+- The payment gateway is intentionally deferred. Checkout defaults to cash on delivery; Mobile Money and card are manual arrangements only. No online payment is collected or processed, and staff must verify payment before marking an order paid.
 - Email provider integration and automated password-reset delivery are not complete.
 - Rate limiting remains in-memory and is not suitable for multiple replicas.
 - A strict Content Security Policy has not been enabled because the current templates contain inline scripts/styles; it needs a nonce/hash-based rollout and browser testing.
