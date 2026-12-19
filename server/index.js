@@ -20,7 +20,7 @@ import {
   slugify,
   replaceCache,
 } from './data.js';
-import { initPostgres, withPostgresRequest, commitPostgresRequest } from './postgres.js';
+import { initPostgres, withPostgresRequest, commitPostgresRequest, closePostgres } from './postgres.js';
 import * as pages from './pages.js';
 import { esc, money } from './layout.js';
 import { adminLoginPage, adminDashboardPage } from './admin.js';
@@ -1302,7 +1302,17 @@ async function startServer() {
   });
 }
 
-startServer().catch((error) => {
+startServer().catch(async (error) => {
   console.error('Startup failed:', error);
+  await closePostgres().catch(() => {});
   process.exitCode = 1;
 });
+
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    server.close(async () => {
+      await closePostgres().catch((error) => console.error('PostgreSQL shutdown error:', error));
+      process.exit(0);
+    });
+  });
+}
