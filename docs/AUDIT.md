@@ -138,3 +138,32 @@ and pagination on the admin order list once volumes grow.
 See `docs/TESTING.md` for the commands and results (admin API matrix, role
 enforcement, order lifecycle, stock guards, review moderation, responsive
 checks).
+
+
+---
+
+## 10. Production-readiness hardening pass (2026-12-19)
+
+Implemented on the separate `production-readiness` branch:
+
+- Removed the publicly known fallback administrator credentials. Production bootstrap now refuses to create the first administrator unless `ADMIN_EMAIL` and a password of at least 16 characters are explicitly supplied.
+- Production session signing now requires an explicit `SESSION_SECRET` of at least 64 characters. Production session cookies include the `Secure` attribute.
+- Added baseline response headers: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Resource-Policy`; production also emits HSTS.
+- Added same-origin/Fetch Metadata checks to reject browser cross-site state-changing requests when request origin metadata is present.
+- Order confirmation pages now require a random high-entropy access token (stored as a SHA-256 hash), an authenticated owning customer account, or staff access. The raw access token is not stored.
+- Public order tracking now requires the order number plus the last four digits of the checkout phone number.
+- Added a non-root Node 22 Docker image, production Compose topology, Caddy HTTPS reverse proxy configuration, a VPS deployment runbook and GitHub Actions test/container-build workflow.
+
+### Still open — do not deploy as a complete e-commerce production system yet
+
+- JSON file storage remains single-instance and is not a substitute for PostgreSQL. The current synchronous data API must be refactored before a proper PostgreSQL adapter can be introduced.
+- MTN Mobile Money, Airtel Money, card processing and signed payment webhooks are not integrated. Payment must not be represented as automatically processed.
+- Email provider integration and automated password-reset delivery are not complete.
+- Rate limiting remains in-memory and is not suitable for multiple replicas.
+- A strict Content Security Policy has not been enabled because the current templates contain inline scripts/styles; it needs a nonce/hash-based rollout and browser testing.
+- Off-server automated backups, monitoring/alerting, restore drill and penetration testing still require operational setup.
+- Real domain, business contact information, store location, hours, payment account credentials and legal policy review require owner confirmation.
+
+### Verification
+
+GitHub Actions run `50515312529` completed successfully for the test suite. A subsequent workflow run includes the production container build; check the Actions tab for its final result. This is automated smoke-test evidence, not a penetration test or proof of production readiness.
