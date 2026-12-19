@@ -95,10 +95,16 @@ test('security headers are present and cross-origin writes are rejected', async 
   assert.equal(blocked.status, 403);
 });
 
-test('storefront pages render', async () => {
+test('storefront pages render and checkout clearly identifies manual payment', async () => {
   for (const p of ['/', '/shop', '/categories', '/offers', '/about', '/contact', '/find-us', '/cart', '/checkout', '/faq', '/delivery', '/privacy', '/terms', '/track']) {
     const res = await get(p);
     assert.equal(res.status, 200, `${p} should render`);
+    if (p === '/checkout') {
+      const html = await res.text();
+      assert.match(html, /does not collect money or process online payments/i);
+      assert.match(html, /value="cash_on_delivery" checked/);
+      assert.match(html, /Mobile Money \(manual\)/);
+    }
   }
 });
 
