@@ -2,7 +2,7 @@
 
 ## Current state
 
-The HTTP application still uses a synchronous in-memory/JSON data API. It is **not yet using PostgreSQL for live requests**. The driver, private PostgreSQL service, schema and importer are migration infrastructure only.
+The production HTTP application now uses PostgreSQL for live requests. It loads a request-scoped snapshot asynchronously from app_state and commits every mutation inside a PostgreSQL transaction. The legacy JSON file is retained only as a bootstrap source for an empty database and for local development without DATABASE_URL.
 
 The importer transactionally projects a JSON snapshot into relational tables and retains the complete snapshot in \`app_state\` for reconciliation. It imports categories, products, registered and guest customers, staff, orders, order items, payments and inventory movements. It verifies key row counts before committing. Re-running it replaces the imported projection atomically; it is not a live sync mechanism.
 
@@ -17,16 +17,15 @@ The importer transactionally projects a JSON snapshot into relational tables and
 
 Never paste database credentials into commits or chat messages. Do not publish port 5432.
 
-## Remaining cutover work
+## Remaining engineering work
 
-- Replace the synchronous data API with an asynchronous repository and update every route/auth call site to await database operations.
-- Implement checkout as one PostgreSQL transaction: lock requested product rows, revalidate price/availability/quantity, insert order and items, conditionally decrement stock, write inventory movements and payment attempt, then commit.
+- The compatibility layer still exposes the legacy synchronous domain API over a request-local snapshot. Replace it with fine-grained asynchronous repositories and update route/auth/page call sites to await repository operations.
+- Current writes lock the single app_state row, which serializes mutations and prevents lost updates/overselling. For higher throughput, implement per-product SELECT FOR UPDATE or conditional stock updates and transactionally insert orders, items and inventory movements without rebuilding every table on each write.
 - Move sessions/rate limits to shared storage before multiple web replicas.
-- Add schema-versioned SQL migrations (the Docker entrypoint schema runs only when the data volume is first initialized).
-- Add real-PostgreSQL CI integration tests for concurrent checkout, rollback, restart persistence and migration reconciliation.
-- Only then remove the JSON runtime path and make PostgreSQL mandatory in production.
+- Add schema-versioned SQL migrations with forward-only migration tests; the Docker entrypoint schema runs only when the data volume is first initialized.
+- Extend PostgreSQL CI with forced rollback, process restart/persistence, migration reconciliation and higher-contention inventory tests.
 
-Until these steps pass, do not deploy production orders against PostgreSQL or scale the web service.
+The current compatibility transaction layer is suitable only for a modest-volume, single-instance launch after all release gates and operational checks pass. It is not a high-throughput normalized repository.
 
 
 ## Runtime transaction model
