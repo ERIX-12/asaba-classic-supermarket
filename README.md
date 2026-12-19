@@ -1,8 +1,10 @@
 # Asaba Classic Supermarket
 
-Official website, online shopping and digital business management platform for **Asaba Classic Supermarket**, Kyenjojo, Uganda — near Kampala Highway Roundabout.
+Official website, online shopping and business management platform for **Asaba Classic Supermarket**, Kyenjojo, Uganda — near Kampala Highway Roundabout.
 
-Built as a zero-dependency Node.js application with server-rendered pages, a persistent data store shaped to a relational schema, a full shopping cart / checkout / order-tracking flow, customer accounts, and a protected administrator dashboard.
+A zero-dependency Node.js application: server-rendered storefront, persistent
+data store shaped to a relational schema, shopping cart, checkout, order
+tracking, customer accounts and a role-based administrator dashboard.
 
 ## Run locally
 
@@ -10,7 +12,8 @@ Built as a zero-dependency Node.js application with server-rendered pages, a per
 docker compose -f docker-compose.base44.yml up -d --build
 ```
 
-Open http://localhost:3000. The app reads and writes its data in a Docker volume (`asaba_data`), so orders and edits survive restarts.
+Open http://localhost:3000. Data lives in the `asaba_data` volume, so orders and
+dashboard edits survive restarts.
 
 Without Docker (Node 20+):
 
@@ -18,61 +21,104 @@ Without Docker (Node 20+):
 DATA_DIR=.data PORT=3000 node server/index.js
 ```
 
+Environment variables are documented in [`.env.example`](.env.example).
+
 ## Administrator dashboard
 
 - URL: `/admin`
-- Default email: `admin@asabaclassic.local`
-- Default password: `AsabaAdmin2025`
-
-Override before first boot with `ADMIN_EMAIL` and `ADMIN_PASSWORD` environment variables. The seeded account is created on first start; change the password in production.
-
-Roles are modelled (`super_admin`, `store_manager`, `inventory_manager`, `order_manager`, `customer_support`); the seeded account is a super administrator. Admin sessions are signed, HttpOnly cookies with a 12-hour lifetime, and every sensitive action is written to `audit_logs`.
+- Seeded super administrator: `admin@asabaclassic.local` / `AsabaAdmin2025`
+  (override with `ADMIN_EMAIL` / `ADMIN_PASSWORD` **before the first boot**, then
+  change the password in **Team**).
+- Roles enforced on the server: super administrator, store manager, inventory
+  manager, order manager, customer support.
+- See [`docs/ADMIN-GUIDE.md`](docs/ADMIN-GUIDE.md) for every workflow.
 
 ## What is implemented
 
 | Area | Status |
 | --- | --- |
-| Home, Shop, Categories, Product, Offers, About, Contact, Find Our Store | Server-rendered, responsive, SEO metadata |
-| Cart, Checkout (3 steps), Order confirmation, Order tracking | Working, server-validated, real order records |
-| Customer accounts (register, login, logout, order history) | Working, scrypt password hashing, signed sessions |
-| Wishlist | Working (persisted in the browser) |
-| Admin: overview stats, products CRUD, image upload, orders + status, customers, messages, store settings | Working |
-| Contact form, newsletter | Stored server-side |
-| Google Maps, directions | Embedded map + directions link (see note) |
-| Payments | Configurable methods; no gateway credentials yet (see note) |
+| Home, Shop, Categories, Product, Offers, About, Contact, Find Our Store, FAQs, Delivery, Privacy, Terms | Server-rendered, responsive, SEO metadata |
+| Homepage product tabs (Featured / Best Sellers / New Arrivals / Special Offers) | Working, database-driven |
+| Product search, filters (category, brand, price, stock), sorting, pagination | Working, URL-driven |
+| Cart drawer + cart page, stock-aware quantities, promo codes | Working, reconciled against live stock |
+| Checkout (3 steps), server re-pricing, stock guards, order confirmation, tracking | Working, real order records |
+| Customer accounts: register, login, logout, profile, password change, addresses, order history, wishlist | Working, scrypt hashing, signed sessions |
+| Password reset | Staff-issued one-time link (no mail provider connected) |
+| Reviews | Customer submissions with staff moderation and verified-purchase labels |
+| Admin: overview (7/30/90 days), products CRUD + images, categories, inventory + movement log, orders + status history + invoice, promotions, customers, reviews, messages, team, store settings | Working, permission-checked |
+| Contact form, newsletter | Stored server-side, visible in the dashboard |
+| Google Maps, directions | Embedded map + directions link; exact pin **not verified** (see below) |
+| Payments | Method selection + recorded attempts; **no gateway connected** (see below) |
 
 ## Payments
 
-Checkout supports **Mobile Money**, **card (arranged)** and **cash on delivery** selection. No payment gateway is connected, so no payment is ever marked successful by the frontend: orders are created with `paymentStatus: pending` and our team confirms payment out-of-band. To go live, connect a Uganda-compatible provider (for example a Mobile Money / card gateway) and add server-side webhook verification before setting `paymentStatus` to `paid`. Raw card data is never collected or stored by this site.
+Checkout supports **Mobile Money**, **card (arranged)** and **cash on delivery**.
+No gateway is connected: orders are created with `paymentStatus: pending`, and a
+pending payment attempt is recorded. Nothing in the browser can mark an order
+paid — only staff, or a verified gateway callback once one is implemented.
+
+To go live, connect a Uganda-compatible provider (Mobile Money + card), add its
+credentials as environment variables, verify signed webhooks server-side and set
+`paymentStatus` only from that verified callback. Raw card data must never reach
+this application.
 
 ## Google Maps
 
-The storefront embeds a Google Maps search for the business and offers a `Get Directions` link. The exact pin/Place ID is **not yet verified** — the map shows the Kyenjojo area around Kampala Highway Roundabout. Administrators can set `mapQuery`, `mapLat`, `mapLng` and `placeId` under **Store settings** once management confirms the precise location. The UI labels the pin as provisional until then.
+The storefront embeds a Google Maps search for the business and offers a
+`Get Directions` link. The exact premises pin/Place ID is **not verified** — the
+map shows the Kyenjojo area around Kampala Highway Roundabout and the page says
+so. Once management confirms the location, set `mapQuery`, `mapLat`, `mapLng`,
+`placeId` and tick “location verified” in **Store settings**; the provisional
+notice disappears.
 
 ## Data layer
 
-`server/data.js` is a small JSON store (written to `DATA_DIR`) with the same shape as the documented relational model: `users`, `staff`, `categories`, `products`, `orders`, `order_items` (embedded in orders), `payments` (embedded), `discounts`, `reviews`, `messages`, `subscribers`, `settings`, `audit_logs`.
+`server/data.js` is a JSON store (written to `DATA_DIR`) with the same shape as
+the documented relational model: `users`, `staff`, `categories`, `products`,
+`orders` (with `items`, `payments`, `statusHistory`), `discounts`, `reviews`,
+`messages`, `subscribers`, `stockMovements`, `settings`, `auditLogs`.
 
-To move to PostgreSQL, replace the query helpers in `server/data.js` with SQL equivalents — routes and pages do not change. Suggested tables: `users`, `customer_profiles`, `staff_roles`, `permissions`, `products`, `categories`, `product_images`, `product_variants`, `inventory`, `inventory_movements`, `carts`, `cart_items`, `wishlists`, `wishlist_items`, `orders`, `order_items`, `payments`, `addresses`, `delivery_assignments`, `discounts`, `discount_usage`, `reviews`, `notifications`, `newsletter_subscribers`, `contact_messages`, `store_settings`, `audit_logs`.
+An existing store is migrated in place on start (`meta.version` 2 → 3): sample
+reviews are removed, order histories and stock movements are initialised.
+
+To move to PostgreSQL, replace the query helpers in `server/data.js` with SQL
+equivalents — routes and pages do not change. Suggested tables: `users`,
+`customer_profiles`, `staff_roles`, `permissions`, `products`, `categories`,
+`product_images`, `inventory`, `inventory_movements`, `orders`, `order_items`,
+`payments`, `addresses`, `discounts`, `reviews`, `notifications`,
+`newsletter_subscribers`, `contact_messages`, `store_settings`, `audit_logs`.
 
 ## Security
 
 - Passwords hashed with scrypt and per-user salt.
-- Signed HttpOnly session cookies (customer and staff separated).
-- Server-side validation of checkout items, quantities, prices, discounts and stock.
-- Role-checked admin API; customers cannot reach admin routes.
-- Rate limiting on login, registration, contact and checkout.
-- Output escaping across rendered pages; body size limits; upload MIME/size checks.
-- Audit log for staff actions and order changes.
+- Signed HttpOnly `SameSite=Lax` session cookies (customer and staff separated).
+- Server-side validation of checkout items, quantities, prices, discounts, stock
+  and contact details.
+- Role-based authorisation on every admin endpoint, plus audit logging.
+- Rate limiting on login, registration, contact, checkout, reviews and resets.
+- Output escaping across rendered pages; body-size limits; upload MIME/size checks.
+- No secrets in the repository. Set `SESSION_SECRET` in production and serve
+  behind HTTPS.
 
-Set `SESSION_SECRET` in production. Serve behind HTTPS so cookies are protected in transit.
+Known gaps: no CSRF token (mitigated by `SameSite=Lax`), no CSP header, and
+in-process rate limiting. See [`docs/AUDIT.md`](docs/AUDIT.md).
 
 ## SEO & accessibility
 
-Canonical URLs, meta/Open Graph tags, `sitemap.xml`, `robots.txt`, product structured data, lazy-loaded images, semantic landmarks, skip link, visible focus rings, 48px touch targets, reduced-motion support, and AA/AAA-contrast colour tokens.
+Canonical URLs, meta/Open Graph tags, `sitemap.xml`, `robots.txt`, product
+structured data (aggregate rating only when real reviews exist), lazy-loaded
+images, semantic landmarks, skip link, visible focus rings, keyboard-operable
+tabs, 48px touch targets, reduced-motion support, and AA/AAA-contrast tokens.
+
+## Documentation
+
+- [`docs/AUDIT.md`](docs/AUDIT.md) — audit, fixes, remaining integrations
+- [`docs/ADMIN-GUIDE.md`](docs/ADMIN-GUIDE.md) — roles and dashboard workflows
+- [`docs/API.md`](docs/API.md) — HTTP API reference
+- [`docs/TESTING.md`](docs/TESTING.md) — what was tested and how
 
 ## Business information
 
-Telephone **+256 772 998386** · Kyenjojo, near Kampala Highway Roundabout · Open 24 hours (subject to confirmation by management) · 4.8/5 from 4 Google reviews (as supplied).
-
-Product prices, stock levels and delivery charges are editable placeholders managed in the dashboard — confirm them with management before launch.
+Telephone **+256 772 998386** · Kyenjojo, near Kampala Highway Roundabout ·
+Opening hours and prices are editable placeholders managed in the dashboard —
+confirm them with management before launch.

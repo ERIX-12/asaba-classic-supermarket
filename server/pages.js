@@ -4,9 +4,11 @@ import {
   db,
   settings,
   publishedProducts,
+  activeCategories,
   categoryById,
   productBySlug,
-  reviewsFor,
+  approvedReviews,
+  reviewSummary,
   relatedProducts,
   findDiscount,
   orderByNumber,
@@ -84,7 +86,7 @@ export function home() {
   const products = publishedProducts();
   const featured = products.filter((p) => p.featured).slice(0, 8);
   const best = products.filter((p) => p.bestseller).slice(0, 8);
-  const cats = db().categories;
+  const cats = activeCategories();
 
   const benefits = [
     ['leaf', 'Quality Products', 'Fresh produce and trusted everyday brands, selected with care.'],
@@ -114,10 +116,14 @@ export function home() {
             <span class="hero-badge">${icon('sparkles', 13)} ${esc(s.town)}</span>
             <img src="/img/${slide.image}.jpg" alt="${esc(slide.alt)}" ${i === 0 ? '' : 'loading="lazy"'} />
           </div>
-          <div class="hero-chip chip-a">
+          ${
+            s.reviewCount > 0
+              ? `<div class="hero-chip chip-a">
             <span class="hc-icon">${icon('star', 18)}</span>
             <span><strong>${s.rating} / 5 rating</strong><span>${s.reviewCount} Google reviews</span></span>
-          </div>
+          </div>`
+              : ''
+          }
           <div class="hero-chip chip-b">
             <span class="hc-icon">${icon('clock', 18)}</span>
             <span><strong>Open 24 hours</strong><span>Subject to confirmation</span></span>
@@ -185,24 +191,30 @@ export function home() {
   <div class="container">
     <div class="carousel-head reveal">
       <div class="section-head" style="margin-bottom:0">
-        <span class="eyebrow">Featured products</span>
+        <span class="eyebrow">Shop the shelves</span>
         <h2 class="section-title">Selected for your home</h2>
       </div>
       <a class="link-arrow" href="/shop">Shop all ${icon('arrowRight', 16)}</a>
     </div>
-    <div class="product-grid reveal">${featured.map(productCard).join('')}</div>
+    <div class="tabbar product-tabs" id="homeTabs" role="tablist" aria-label="Product collections">
+      <button class="active" role="tab" aria-selected="true" aria-controls="homeTabPanel" id="homeTab-featured" data-home-tab="featured">Featured</button>
+      <button role="tab" aria-selected="false" aria-controls="homeTabPanel" id="homeTab-bestsellers" data-home-tab="bestsellers">Best Sellers</button>
+      <button role="tab" aria-selected="false" aria-controls="homeTabPanel" id="homeTab-new" data-home-tab="new">New Arrivals</button>
+      <button role="tab" aria-selected="false" aria-controls="homeTabPanel" id="homeTab-offers" data-home-tab="offers">Special Offers</button>
+    </div>
+    <div class="product-grid reveal" id="homeTabPanel" role="tabpanel" aria-labelledby="homeTab-featured" tabindex="0">${featured.map(productCard).join('')}</div>
   </div>
 </section>
 
 <section class="section" style="padding-top:0">
   <div class="container">
     <div class="promo-banner reveal">
-      <img src="/img/fruit-bowl.jpg" alt="Colourful fresh fruit display" loading="lazy" />
+      <img src="${esc((s.promoBanner || {}).image || '/img/fruit-bowl.jpg')}" alt="${esc((s.promoBanner || {}).title || 'Current promotion')}" loading="lazy" />
       <div>
-        <span class="promo-tag">This week at Asaba</span>
-        <h2>Great Shopping Starts Here.</h2>
-        <p>Fresh arrivals, everyday essentials and friendly prices — all under one roof in Kyenjojo.</p>
-        <a class="btn btn-gold" href="/offers">Shop Deals ${icon('arrowRight', 17)}</a>
+        <span class="promo-tag">${esc((s.promoBanner || {}).tag || 'This week at Asaba')}</span>
+        <h2>${esc((s.promoBanner || {}).title || 'Great Shopping Starts Here.')}</h2>
+        <p>${esc((s.promoBanner || {}).text || '')}</p>
+        <a class="btn btn-gold" href="${esc((s.promoBanner || {}).ctaHref || '/offers')}">${esc((s.promoBanner || {}).ctaLabel || 'Shop Deals')} ${icon('arrowRight', 17)}</a>
       </div>
     </div>
   </div>
@@ -232,7 +244,7 @@ export function home() {
       <div class="about-media reveal">
         <div class="main-img"><img src="/img/store-interior.jpg" alt="Stocked bakery and grocery shelves inside Asaba Classic Supermarket" loading="lazy" /></div>
         <div class="float-img"><img src="/img/veg-basket.jpg" alt="Fresh vegetables on display" loading="lazy" /></div>
-        <div class="gold-badge"><strong>${s.rating}/5</strong><span>${s.reviewCount} Google reviews</span></div>
+        ${s.reviewCount > 0 ? `<div class="gold-badge"><strong>${s.rating}/5</strong><span>${s.reviewCount} Google reviews</span></div>` : ''}
       </div>
       <div class="about-copy reveal">
         <span class="eyebrow">About Asaba Classic</span>
@@ -334,7 +346,9 @@ export function home() {
       streetAddress: s.landmark,
     },
     openingHours: 'Mo-Su 00:00-24:00',
-    aggregateRating: { '@type': 'AggregateRating', ratingValue: s.rating, reviewCount: s.reviewCount },
+    ...(s.reviewCount > 0
+      ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: s.rating, reviewCount: s.reviewCount } }
+      : {}),
   };
 
   return layout({
@@ -354,7 +368,7 @@ export function home() {
 
 export function shop(query) {
   const s = S();
-  const cats = db().categories;
+  const cats = activeCategories();
   const all = publishedProducts();
 
   const category = query.get('category') || '';
@@ -383,11 +397,17 @@ export function shop(query) {
   if (max) list = list.filter((p) => p.price <= max);
   if (inStock) list = list.filter((p) => p.stock > 0);
 
+  // "Popularity" is derived from real reviews and best-seller flags, never a
+  // stored rating, so it cannot be inflated by seed data.
+  const popularity = (p) => {
+    const rev = reviewSummary(p.id);
+    return rev.count * 10 + rev.rating + (p.bestseller ? 3 : 0);
+  };
   if (sort === 'price-asc') list.sort((a, b) => a.price - b.price);
   else if (sort === 'price-desc') list.sort((a, b) => b.price - a.price);
   else if (sort === 'newest') list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  else if (sort === 'popular') list.sort((a, b) => b.rating - a.rating);
-  else list.sort((a, b) => Number(b.featured) - Number(a.featured) || b.rating - a.rating);
+  else if (sort === 'popular') list.sort((a, b) => popularity(b) - popularity(a));
+  else list.sort((a, b) => Number(b.featured) - Number(a.featured) || popularity(b) - popularity(a));
 
   const total = list.length;
   const pages = Math.max(1, Math.ceil(total / perPage));
@@ -517,7 +537,7 @@ ${pageHero({
 /* ================================================================== */
 
 export function categories() {
-  const cats = db().categories;
+  const cats = activeCategories();
   const body = `
 ${pageHero({
   title: 'Shop by category',
@@ -544,11 +564,13 @@ ${pageHero({
 /* PRODUCT                                                            */
 /* ================================================================== */
 
-export function productPage(slug) {
+export function productPage(slug, user = null) {
   const p = productBySlug(slug);
   if (!p || !p.published) return null;
   const cat = categoryById(p.categoryId);
-  const revs = reviewsFor(p.id);
+  const revs = approvedReviews(p.id);
+  const summary = reviewSummary(p.id);
+  const myReview = user ? db().reviews.find((r) => r.productId === p.id && r.userId === user.id) : null;
   const related = relatedProducts(p, 4);
   const discount = p.oldPrice ? Math.round((1 - p.price / p.oldPrice) * 100) : 0;
   const stockLabel = p.stock <= 0 ? 'Out of stock' : p.stock <= 6 ? `Only ${p.stock} left in stock` : 'In stock & ready';
@@ -580,7 +602,11 @@ export function productPage(slug) {
       <div class="pdp-info">
         <span class="pc-brand">${esc(p.brand)} · ${cat ? esc(cat.name) : ''}</span>
         <h1>${esc(p.name)}</h1>
-        <div class="pdp-rating">${stars(p.rating)} <span>${p.rating.toFixed(1)} · ${p.reviewsCount} reviews</span></div>
+        <div class="pdp-rating">${
+          summary.count
+            ? `${stars(summary.rating)} <span>${summary.rating.toFixed(1)} · ${summary.count} customer review${summary.count === 1 ? '' : 's'}</span>`
+            : '<span style="color:var(--grey)">No customer reviews yet</span>'
+        }</div>
         <div class="pdp-price">
           <span class="now">${money(p.price)}</span>
           ${p.oldPrice ? `<span class="was">${money(p.oldPrice)}</span><span class="chip" style="background:var(--gold-soft);color:#7a5a14">Save ${discount}%</span>` : ''}
@@ -616,30 +642,52 @@ export function productPage(slug) {
     </div>
 
     <div class="tabs">
-      <div class="tab-nav" role="tablist">
-        <button class="tab-btn active" data-tab="desc">Description</button>
-        <button class="tab-btn" data-tab="specs">Specifications</button>
-        <button class="tab-btn" data-tab="reviews">Reviews (${revs.length})</button>
+      <div class="tab-nav" role="tablist" aria-label="Product information">
+        <button class="tab-btn active" role="tab" id="tab-desc" aria-selected="true" aria-controls="panel-desc" tabindex="0" data-tab="desc">Description</button>
+        <button class="tab-btn" role="tab" id="tab-specs" aria-selected="false" aria-controls="panel-specs" tabindex="-1" data-tab="specs">Specifications</button>
+        <button class="tab-btn" role="tab" id="tab-reviews" aria-selected="false" aria-controls="panel-reviews" tabindex="-1" data-tab="reviews">Reviews (${revs.length})</button>
       </div>
-      <div class="tab-panel active" data-panel="desc">
+      <div class="tab-panel active" role="tabpanel" id="panel-desc" aria-labelledby="tab-desc" data-panel="desc">
         <p style="max-width:70ch;color:var(--grey)">${esc(p.description)}</p>
         <p style="max-width:70ch;color:var(--grey)">Every item is checked by our team before it reaches the shelf. If something isn’t right, contact us on ${esc(S().phoneIntl)} and we’ll make it right.</p>
       </div>
-      <div class="tab-panel" data-panel="specs">
+      <div class="tab-panel" role="tabpanel" id="panel-specs" aria-labelledby="tab-specs" data-panel="specs" hidden>
         <div class="pdp-meta" style="max-width:520px">
           ${Object.entries(p.specs).map(([k, v]) => `<div><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}
-          <div><span>SKU</span><span>${esc(p.id.toUpperCase())}</span></div>
+          <div><span>SKU</span><span>${esc(p.sku || p.id.toUpperCase())}</span></div>
         </div>
       </div>
-      <div class="tab-panel" data-panel="reviews">
+      <div class="tab-panel" role="tabpanel" id="panel-reviews" aria-labelledby="tab-reviews" data-panel="reviews" hidden>
         ${
           revs.length
             ? revs
                 .map(
-                  (r) => `<div class="review"><div class="review-head"><strong>${esc(r.name)}</strong>${stars(r.rating)}<span style="color:var(--grey);font-size:0.78rem">${esc(r.date)}</span></div><p>${esc(r.text)}</p></div>`,
+                  (r) =>
+                    `<div class="review"><div class="review-head"><strong>${esc(r.name)}</strong>${stars(r.rating)}${
+                      r.verified ? '<span class="badge delivered">Verified purchase</span>' : ''
+                    }<span style="color:var(--grey);font-size:0.78rem">${new Date(r.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span></div><p>${esc(r.text)}</p></div>`,
                 )
                 .join('')
-            : `<p style="color:var(--grey)">No reviews yet. Be the first to share your experience after your order.</p>`
+            : `<p style="color:var(--grey)">No customer reviews yet. Reviews appear here once a customer has written one and our team has approved it.</p>`
+        }
+        ${
+          user
+            ? myReview
+              ? `<p class="summary-note" style="margin-top:16px">${
+                  myReview.approved ? 'Thank you — your review is published.' : 'Thank you — your review is awaiting approval.'
+                }</p>`
+              : `<form class="review-form" data-review-form data-product-id="${p.id}" style="margin-top:22px">
+                  <h3 style="font-size:1rem;margin-bottom:10px">Write a review</h3>
+                  <div class="field"><label for="rev-rating">Your rating</label>
+                    <select class="select" id="rev-rating" name="rating" required>
+                      <option value="5">5 — Excellent</option><option value="4">4 — Good</option><option value="3">3 — Average</option><option value="2">2 — Poor</option><option value="1">1 — Bad</option>
+                    </select>
+                  </div>
+                  <div class="field"><label for="rev-text">Your experience</label><textarea class="textarea" id="rev-text" name="text" minlength="10" maxlength="800" required></textarea></div>
+                  <button class="btn btn-primary" type="submit">Submit review</button>
+                  <p class="summary-note">Reviews are checked by our team before they appear. Only customers can review.</p>
+                </form>`
+            : `<p style="margin-top:16px"><a href="/account" style="color:var(--emerald);font-weight:700">Sign in</a> to write a review of this product.</p>`
         }
       </div>
     </div>
@@ -671,7 +719,9 @@ ${
         price: p.price,
         availability: p.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
       },
-      aggregateRating: { '@type': 'AggregateRating', ratingValue: p.rating, reviewCount: p.reviewsCount },
+      ...(summary.count
+        ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: summary.rating, reviewCount: summary.count } }
+        : {}),
     },
   });
 }
@@ -751,7 +801,7 @@ ${pageHero({
       <div class="about-media reveal">
         <div class="main-img"><img src="/img/store-interior.jpg" alt="Stocked bakery and grocery shelves inside Asaba Classic Supermarket" loading="lazy" /></div>
         <div class="float-img"><img src="/img/fruit-bowl.jpg" alt="Fresh fruit display" loading="lazy" /></div>
-        <div class="gold-badge"><strong>${s.rating}/5</strong><span>${s.reviewCount} Google reviews</span></div>
+        ${s.reviewCount > 0 ? `<div class="gold-badge"><strong>${s.rating}/5</strong><span>${s.reviewCount} Google reviews</span></div>` : ''}
       </div>
       <div class="about-copy reveal">
         <span class="eyebrow">Our story</span>
@@ -882,6 +932,7 @@ ${pageHero({
 export function contact(query) {
   const s = S();
   const sent = query.get('sent') === '1';
+  const failed = query.get('error') === '1';
   const body = `
 ${pageHero({
   title: 'We’d love to hear from you.',
@@ -920,6 +971,7 @@ ${pageHero({
         <h2 style="font-size:1.5rem;margin-bottom:6px">Send us a message</h2>
         <p style="color:var(--grey);font-size:0.92rem;margin-bottom:22px">We usually respond during store hours. Required fields are marked *.</p>
         ${sent ? `<div class="chip" style="background:var(--lime-soft);margin-bottom:18px;padding:10px 14px">${icon('check', 14)} Thank you — your message has been received.</div>` : ''}
+        ${failed ? `<div class="notice" role="alert" style="margin-bottom:18px">${icon('info', 16)}<span>Please add your name, phone number and a message so we can reply.</span></div>` : ''}
         <form method="post" action="/contact" class="form-grid">
           <div class="field"><label for="c-name">Full name <span class="req">*</span></label><input class="input" id="c-name" name="name" required maxlength="120" /></div>
           <div class="field"><label for="c-phone">Phone <span class="req">*</span></label><input class="input" id="c-phone" name="phone" required maxlength="40" /></div>
@@ -1004,11 +1056,17 @@ ${pageHero({
 /* CART                                                               */
 /* ================================================================== */
 
-export function cart() {
+export function cart(query = new URLSearchParams()) {
+  const adjusted = query.get('adjusted') === '1';
   const body = `
 ${pageHero({ title: 'Your shopping cart', subtitle: 'Review your items, apply a promo code and head to checkout.', crumbs: [{ label: 'Cart' }] })}
 <section class="section">
   <div class="container">
+    ${
+      adjusted
+        ? `<div class="notice" role="alert">${icon('info', 16)}<span>Some items in your cart are no longer available in the quantity you chose, so the cart has been updated. Please check the quantities below and place your order again.</span></div>`
+        : ''
+    }
     <div class="cart-layout">
       <div>
         <div class="cart-list" id="cartPageList"></div>
@@ -1031,12 +1089,20 @@ ${pageHero({ title: 'Your shopping cart', subtitle: 'Review your items, apply a 
 /* CHECKOUT                                                           */
 /* ================================================================== */
 
-export function checkout() {
+export function checkout(query = new URLSearchParams()) {
   const s = S();
+  const error = query.get('error');
+  const errorText =
+    error === 'details'
+      ? 'Please enter your name and a valid phone number.'
+      : error === 'address'
+        ? 'Please enter a delivery address, or choose in-store pickup.'
+        : '';
   const body = `
 ${pageHero({ title: 'Checkout', subtitle: 'A few details and we’ll get your order ready.', crumbs: [{ label: 'Cart', href: '/cart' }, { label: 'Checkout' }] })}
 <section class="section">
   <div class="container">
+    ${errorText ? `<div class="notice" role="alert">${icon('info', 16)}<span>${esc(errorText)}</span></div>` : ''}
     <div class="checkout-layout">
       <form class="checkout-card" method="post" action="/checkout" id="checkoutForm" novalidate>
         <div class="checkout-steps">
@@ -1124,23 +1190,33 @@ ${pageHero({ title: user ? `Hello, ${user.name.split(' ')[0]}.` : 'Your account'
               <strong style="display:block">${esc(user.name)}</strong>
               <span style="color:var(--grey);font-size:0.85rem">${esc(user.email)}</span>
               <nav style="margin-top:18px">
-                <a href="/account">Overview</a>
                 <a href="/track">Track an order</a>
-                <a href="/wishlist">Wishlist</a>
+                <a href="/wishlist">Wishlist page</a>
                 <a href="/cart">Cart</a>
                 <a href="#" id="logoutLink">Sign out</a>
               </nav>
             </aside>
             <div>
-              <div class="account-panel">
-                <h2 style="font-size:1.3rem;margin-bottom:6px">Your details</h2>
-                <div class="pdp-meta" style="margin-top:16px">
-                  <div><span>Name</span><span>${esc(user.name)}</span></div>
-                  <div><span>Email</span><span>${esc(user.email)}</span></div>
-                  <div><span>Phone</span><span>${esc(user.phone || '—')}</span></div>
-                </div>
+              <div class="tabbar account-tabs" role="tablist" aria-label="Account sections">
+                <button class="active" role="tab" aria-selected="true" data-account-tab="profile">Profile</button>
+                <button role="tab" aria-selected="false" data-account-tab="orders">Orders</button>
+                <button role="tab" aria-selected="false" data-account-tab="addresses">Addresses</button>
+                <button role="tab" aria-selected="false" data-account-tab="wishlist">Wishlist</button>
+                <button role="tab" aria-selected="false" data-account-tab="settings">Settings</button>
               </div>
-              <div class="account-panel" style="margin-top:22px">
+
+              <div class="account-panel" data-account-panel="profile">
+                <h2 style="font-size:1.3rem;margin-bottom:6px">Your details</h2>
+                <p style="color:var(--grey);font-size:0.9rem">Keep your contact details up to date so we can reach you about orders.</p>
+                <form class="form-grid" data-profile-form style="margin-top:16px">
+                  <div class="field"><label for="ac-name">Full name</label><input class="input" id="ac-name" name="name" value="${esc(user.name)}" required maxlength="120" /></div>
+                  <div class="field"><label for="ac-phone">Phone</label><input class="input" id="ac-phone" name="phone" value="${esc(user.phone || '')}" maxlength="40" /></div>
+                  <div class="field full"><label>Email</label><input class="input" value="${esc(user.email)}" disabled /><span class="summary-note">Contact us if you need to change your email address.</span></div>
+                  <div class="field full"><button class="btn btn-primary" type="submit">Save details</button></div>
+                </form>
+              </div>
+
+              <div class="account-panel" data-account-panel="orders" hidden>
                 <h2 style="font-size:1.3rem;margin-bottom:14px">Order history</h2>
                 ${
                   orders.length
@@ -1154,6 +1230,48 @@ ${pageHero({ title: user ? `Hello, ${user.name.split(' ')[0]}.` : 'Your account'
                         .join('')
                     : `<p style="color:var(--grey)">No orders yet. <a href="/shop" style="color:var(--emerald);font-weight:700">Start shopping</a>.</p>`
                 }
+              </div>
+
+              <div class="account-panel" data-account-panel="addresses" hidden>
+                <h2 style="font-size:1.3rem;margin-bottom:6px">Saved addresses</h2>
+                <p style="color:var(--grey);font-size:0.9rem">Save the places you order to most often — you can use them at checkout.</p>
+                <div id="addressList" style="margin-top:14px">
+                  ${
+                    (user.addresses || []).length
+                      ? (user.addresses || [])
+                          .map(
+                            (a) =>
+                              `<div class="pdp-meta" style="margin-bottom:10px"><div><span>${esc(a.label)}</span><span>${esc(a.line)}${a.area ? ', ' + esc(a.area) : ''}<br /><span style="color:var(--grey);font-size:0.82rem">${esc(a.phone || '')}</span></span></div></div>`,
+                          )
+                          .join('')
+                      : `<p style="color:var(--grey)">No saved addresses yet.</p>`
+                  }
+                </div>
+                <form class="form-grid" data-address-form style="margin-top:16px">
+                  <div class="field"><label for="ad-label">Label</label><input class="input" id="ad-label" name="label" placeholder="Home, Shop, Office…" maxlength="40" /></div>
+                  <div class="field"><label for="ad-phone">Phone for this address</label><input class="input" id="ad-phone" name="phone" value="${esc(user.phone || '')}" maxlength="40" /></div>
+                  <div class="field full"><label for="ad-line">Address</label><input class="input" id="ad-line" name="line" required maxlength="200" placeholder="Street, plot or landmark" /></div>
+                  <div class="field full"><label for="ad-area">Area / village</label><input class="input" id="ad-area" name="area" maxlength="120" /></div>
+                  <div class="field full"><button class="btn btn-primary" type="submit">Save address</button></div>
+                </form>
+              </div>
+
+              <div class="account-panel" data-account-panel="wishlist" hidden>
+                <h2 style="font-size:1.3rem;margin-bottom:14px">Your wishlist</h2>
+                <div id="wishlistGrid"></div>
+              </div>
+
+              <div class="account-panel" data-account-panel="settings" hidden>
+                <h2 style="font-size:1.3rem;margin-bottom:6px">Password &amp; security</h2>
+                <form class="form-grid" data-password-form style="margin-top:16px">
+                  <div class="field full"><label for="pw-current">Current password</label><input class="input" id="pw-current" name="current" type="password" required autocomplete="current-password" /></div>
+                  <div class="field full"><label for="pw-next">New password</label><input class="input" id="pw-next" name="next" type="password" minlength="8" required autocomplete="new-password" /><span class="summary-note">At least 8 characters.</span></div>
+                  <div class="field full"><button class="btn btn-primary" type="submit">Update password</button></div>
+                </form>
+                <div style="margin-top:22px;padding-top:18px;border-top:1px solid var(--line)">
+                  <p style="color:var(--grey);font-size:0.9rem">Forgot your password? Sign out and use “Forgot password” on the sign-in screen — our team can send you a secure reset link.</p>
+                  <a class="btn btn-ghost" href="#" id="logoutLink2">Sign out</a>
+                </div>
               </div>
             </div>
           </div>`
@@ -1180,6 +1298,14 @@ ${pageHero({ title: user ? `Hello, ${user.name.split(' ')[0]}.` : 'Your account'
                 <div class="field"><label for="reg-password">Password</label><input class="input" id="reg-password" name="password" type="password" required minlength="8" autocomplete="new-password" /></div>
                 <button class="btn btn-primary btn-block" type="submit" style="margin-top:8px">Create account</button>
               </form>
+              <details class="reset-box">
+                <summary>Forgot your password?</summary>
+                <form data-reset-request class="form-grid" style="margin-top:12px">
+                  <div class="field full"><label for="reset-email">Your email address</label><input class="input" id="reset-email" name="email" type="email" required autocomplete="email" /></div>
+                  <div class="field full"><button class="btn btn-ghost btn-block" type="submit">Request a reset link</button></div>
+                </form>
+                <p class="summary-note">Our team will send you a secure reset link by phone or WhatsApp.</p>
+              </details>
               <div class="auth-switch">You can also <a href="/track" style="color:var(--emerald);font-weight:700">track an order</a> without signing in.</div>
             </div>
           </div>`
@@ -1439,6 +1565,99 @@ ${pageHero({ title: 'Delivery information', subtitle: 'How delivery and pickup w
   </div>
 </div></section>`;
   return layout({ title: 'Delivery Information', description: 'Delivery and pickup information for Asaba Classic Supermarket, Kyenjojo.', body, path: '/delivery' });
+}
+
+export function resetPassword(token = '', error = '') {
+  const body = `
+${pageHero({ title: 'Reset your password', subtitle: 'Choose a new password for your Asaba Classic account.', crumbs: [{ label: 'Account', href: '/account' }, { label: 'Reset password' }] })}
+<section class="section">
+  <div class="container">
+    <div class="auth-wrap">
+      <div class="auth-card">
+        ${error ? `<div class="notice" role="alert" style="margin-bottom:16px">${icon('info', 16)}<span>${esc(error)}</span></div>` : ''}
+        ${
+          token
+            ? `<form method="post" action="/reset">
+                <h2 style="font-size:1.4rem">Choose a new password</h2>
+                <p class="muted">Use at least 8 characters. This link can only be used once.</p>
+                <input type="hidden" name="token" value="${esc(token)}" />
+                <div class="field"><label for="new-password">New password</label><input class="input" id="new-password" name="password" type="password" minlength="8" required autocomplete="new-password" /></div>
+                <button class="btn btn-primary btn-block" type="submit" style="margin-top:8px">Save new password</button>
+              </form>`
+            : `<h2 style="font-size:1.4rem">This link is incomplete</h2>
+               <p class="muted">Open the reset link exactly as it was sent to you, or request a new one from the sign-in screen.</p>
+               <a class="btn btn-primary btn-block" href="/account">Back to sign in</a>`
+        }
+      </div>
+    </div>
+  </div>
+</section>`;
+  return layout({
+    title: 'Reset Password',
+    description: 'Reset your Asaba Classic Supermarket account password.',
+    body,
+    path: '/reset',
+    noindex: true,
+  });
+}
+
+export function invoice(order) {
+  const s = S();
+  const rows = order.items
+    .map(
+      (it) => `<tr><td>${esc(it.name)}</td><td style="text-align:center">${it.qty}</td><td style="text-align:right">${money(it.price)}</td><td style="text-align:right">${money(it.price * it.qty)}</td></tr>`,
+    )
+    .join('');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invoice ${esc(order.number)} · Asaba Classic Supermarket</title>
+  <meta name="robots" content="noindex,nofollow" />
+  <link rel="stylesheet" href="/css/styles.css" />
+  <style>
+    body { background: #fff; }
+    .invoice { max-width: 820px; margin: 40px auto; padding: 32px; border: 1px solid #e3e6df; border-radius: 18px; }
+    .invoice table { width: 100%; border-collapse: collapse; margin: 18px 0; }
+    .invoice th, .invoice td { padding: 10px 8px; border-bottom: 1px solid #eceee8; text-align: left; font-size: 0.95rem; }
+    .invoice .totals td { border: 0; padding: 4px 8px; }
+    @media print { .no-print { display: none; } .invoice { border: 0; margin: 0; } }
+  </style>
+</head>
+<body>
+  <div class="invoice">
+    <div style="display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap">
+      <div>
+        <h1 style="font-size:1.5rem;margin:0">${esc(s.businessName)}</h1>
+        <p style="margin:6px 0 0;color:#55605a">${esc(s.address)}<br />${esc(s.phoneIntl)} · ${esc(s.email)}</p>
+      </div>
+      <div style="text-align:right">
+        <strong>Invoice ${esc(order.number)}</strong>
+        <p style="margin:6px 0 0;color:#55605a">${new Date(order.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+        <p style="margin:4px 0 0;color:#55605a">Status: ${esc(statusLabel(order.status))} · Payment: ${esc(order.paymentStatus)}</p>
+      </div>
+    </div>
+    <hr style="border:0;border-top:1px solid #eceee8;margin:22px 0" />
+    <div style="display:flex;gap:40px;flex-wrap:wrap">
+      <div><strong>Customer</strong><p style="margin:6px 0 0;color:#55605a">${esc(order.customer.name)}<br />${esc(order.customer.phone)}${order.customer.email ? '<br />' + esc(order.customer.email) : ''}</p></div>
+      <div><strong>${order.fulfilment === 'pickup' ? 'Collection' : 'Delivery'}</strong><p style="margin:6px 0 0;color:#55605a">${esc(order.address)}</p></div>
+    </div>
+    <table>
+      <thead><tr><th>Item</th><th style="text-align:center">Qty</th><th style="text-align:right">Price</th><th style="text-align:right">Amount</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <table class="totals" style="max-width:320px;margin-left:auto">
+      <tr><td>Subtotal</td><td style="text-align:right">${money(order.subtotal)}</td></tr>
+      <tr><td>Delivery</td><td style="text-align:right">${order.deliveryFee ? money(order.deliveryFee) : 'Free'}</td></tr>
+      ${order.discount ? `<tr><td>Discount ${esc(order.discountCode || '')}</td><td style="text-align:right">−${money(order.discount)}</td></tr>` : ''}
+      <tr><td style="font-weight:800;padding-top:10px">Total</td><td style="text-align:right;font-weight:800;padding-top:10px">${money(order.total)}</td></tr>
+    </table>
+    <p style="color:#55605a;font-size:0.85rem;margin-top:22px">${esc(s.paymentNote)}</p>
+    <button class="btn btn-primary no-print" onclick="window.print()" style="margin-top:10px">Print invoice</button>
+  </div>
+</body>
+</html>`;
 }
 
 export function notFound() {

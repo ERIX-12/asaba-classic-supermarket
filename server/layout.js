@@ -1,6 +1,6 @@
 // Shared layout, navigation, footer and reusable UI components.
 
-import { db, settings as getSettings, categoryById } from './data.js';
+import { db, settings as getSettings, categoryById, activeCategories, reviewSummary } from './data.js';
 
 const ASSET_VERSION = process.env.ASSET_VERSION || '3';
 
@@ -69,6 +69,11 @@ const P = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>',
   percent: '<path d="M19 5L5 19"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/>',
   location: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  tag: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0l-7-7A2 2 0 0 1 3 12.2V5a2 2 0 0 1 2-2h7.2a2 2 0 0 1 1.4.6l7 7a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.4"/>',
+  star: '<path d="M12 3l2.9 5.9 6.6.9-4.8 4.6 1.2 6.5L12 17.8 6.1 20.4l1.2-6.5L2.5 9.3l6.6-.9z"/>',
+  clipboard: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M9 10h6M9 14h6M9 18h4"/>',
+  printer: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 17h12v4H6z"/>',
 };
 
 export const icon = (name, size = 20, extra = '') =>
@@ -95,7 +100,7 @@ const navLinks = [
 
 function header(active = '') {
   const s = getSettings();
-  const cats = db().categories;
+  const cats = activeCategories();
   return `
 <div class="announce">
   <div class="container">${esc(s.announcement)} &nbsp;·&nbsp; <a href="/find-us">Find our store in ${esc(s.town)}</a></div>
@@ -195,7 +200,7 @@ function header(active = '') {
 
 function footer() {
   const s = getSettings();
-  const cats = db().categories.slice(0, 6);
+  const cats = activeCategories().slice(0, 6);
   return `
 <footer class="site-footer">
   <div class="container">
@@ -250,6 +255,7 @@ export function productCard(p) {
   const discount = p.oldPrice ? Math.round((1 - p.price / p.oldPrice) * 100) : 0;
   const stockClass = p.stock <= 0 ? 'out' : p.stock <= 6 ? 'low' : 'in';
   const stockLabel = p.stock <= 0 ? 'Out of stock' : p.stock <= 6 ? `Only ${p.stock} left` : 'In stock';
+  const rev = reviewSummary(p.id);
   return `
 <article class="product-card" data-product-id="${p.id}">
   <div class="pc-media">
@@ -265,7 +271,7 @@ export function productCard(p) {
   <div class="pc-body">
     <span class="pc-brand">${esc(p.brand)}</span>
     <h3 class="pc-name"><a href="/product/${p.slug}">${esc(p.name)}</a></h3>
-    <div class="pc-rating">${stars(p.rating)} <span>${p.rating.toFixed(1)} (${p.reviewsCount})</span></div>
+    <div class="pc-rating">${rev.count ? `${stars(rev.rating)} <span>${rev.rating.toFixed(1)} (${rev.count})</span>` : '<span class="pc-norev">No reviews yet</span>'}</div>
     <div class="pc-price">
       <span class="now">${money(p.price)}</span>
       ${p.oldPrice ? `<span class="was">${money(p.oldPrice)}</span>` : ''}
@@ -350,16 +356,22 @@ export function layout({
       oldPrice: p.oldPrice,
       image: p.image,
       stock: p.stock,
-      rating: p.rating,
+      reviews: reviewSummary(p.id),
       categoryId: p.categoryId,
+      categorySlug: p.categorySlug,
       description: p.description,
+      featured: !!p.featured,
+      bestseller: !!p.bestseller,
+      createdAt: p.createdAt,
     }));
   const meta = {
     deliveryFee: s.deliveryFee,
     freeDeliveryOver: s.freeDeliveryOver,
     phone: s.phoneIntl,
     whatsapp: s.whatsapp,
-    discounts: db().discounts.filter((d) => d.active).map((d) => ({ code: d.code, type: d.type, value: d.value, minSpend: d.minSpend, label: d.label })),
+    discounts: db()
+      .discounts.filter((d) => d.active && (!d.expiresAt || new Date(d.expiresAt).getTime() >= Date.now()))
+      .map((d) => ({ code: d.code, type: d.type, value: d.value, minSpend: d.minSpend, label: d.label })),
   };
   const fullTitle = title.includes('Asaba') ? title : `${title} · Asaba Classic Supermarket`;
   const doc = `<!DOCTYPE html>

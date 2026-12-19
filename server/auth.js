@@ -16,6 +16,32 @@ function secret() {
   return fs.readFileSync(SECRET_FILE, 'utf8').trim();
 }
 
+/**
+ * Role-based permissions, enforced on the server for every admin endpoint.
+ * The dashboard hides what a role cannot use, but the API never relies on that.
+ */
+export const ROLE_PERMISSIONS = {
+  super_admin: ['*'],
+  store_manager: ['products', 'categories', 'inventory', 'orders', 'customers', 'messages', 'promotions', 'reviews', 'settings'],
+  inventory_manager: ['products', 'categories', 'inventory'],
+  order_manager: ['orders', 'customers', 'messages'],
+  customer_support: ['orders', 'customers', 'messages', 'reviews'],
+};
+
+export const ROLE_LABELS = {
+  super_admin: 'Super Administrator',
+  store_manager: 'Store Manager',
+  inventory_manager: 'Inventory Manager',
+  order_manager: 'Order Manager',
+  customer_support: 'Customer Support',
+};
+
+export function can(staff, permission) {
+  if (!staff) return false;
+  const allowed = ROLE_PERMISSIONS[staff.role] || [];
+  return allowed.includes('*') || allowed.includes(permission);
+}
+
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
