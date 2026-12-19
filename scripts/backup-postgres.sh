@@ -3,7 +3,7 @@ set -Eeuo pipefail
 umask 077
 
 # Run from the deployment directory on the VPS.
-# Captures both the provisioned PostgreSQL database and current JSON runtime volume.
+# Captures the authoritative PostgreSQL database and app volume (session secret, bootstrap JSON and uploads).
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$BACKUP_DIR"
@@ -26,8 +26,8 @@ docker compose -f docker-compose.prod.yml exec -T postgres \
 gzip -t "$pg_tmp"
 mv "$pg_tmp" "$pg_out"
 
-# This volume contains db.json, the session secret and uploaded assets while
-# the current application is still JSON-backed.
+# The PostgreSQL database contains live state. The app volume retains the
+# session secret, bootstrap JSON snapshot and uploaded assets.
 docker compose -f docker-compose.prod.yml exec -T web \
   tar -czf - -C /data . > "$app_tmp"
 gzip -t "$app_tmp"
