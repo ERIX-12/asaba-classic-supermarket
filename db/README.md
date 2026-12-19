@@ -1,24 +1,29 @@
-# PostgreSQL migration (in progress)
+# PostgreSQL migration status
 
-The current HTTP application data layer in server/data.js is synchronous and uses a JSON document. It has not yet been switched to PostgreSQL. The SQL schema and snapshot importer in this directory are migration groundwork only; they do not make PostgreSQL the live application database.
+## Current state
 
-## Prepare PostgreSQL
+The HTTP application still uses a synchronous in-memory/JSON data API. It is **not yet using PostgreSQL for live requests**. The driver, private PostgreSQL service, schema and importer are migration infrastructure only.
 
-Set DATABASE_URL to a private connection string. Do not expose port 5432 publicly.
+The importer transactionally projects a JSON snapshot into relational tables and retains the complete snapshot in \`app_state\` for reconciliation. It imports categories, products, registered and guest customers, staff, orders, order items, payments and inventory movements. It verifies key row counts before committing. Re-running it replaces the imported projection atomically; it is not a live sync mechanism.
 
-## Import an existing JSON store
+## Safe import procedure
 
-1. Stop writes to the current application and take a consistent copy of .data/db.json (or DATA_DIR/db.json).
-2. Back up the source file and verify the backup.
-3. Run the schema migration using your database administrator.
-4. Run: npm run db:import -- /path/to/db.json
-5. Verify the imported snapshot counts and retain the original JSON backup.
+1. Stop the web application so no writes occur during export.
+2. Make an immutable backup of \`DATA_DIR/db.json\` and record its SHA-256.
+3. Confirm the PostgreSQL schema has been applied to the target database.
+4. Run \`npm run db:import -- /path/to/db.json\` with \`DATABASE_URL\` set in the shell.
+5. Save the importer output and compare counts and important totals against the source.
+6. Keep the JSON backup unchanged until application cutover and a restore drill are complete.
 
-The initial importer stores the complete validated snapshot in app_state transactionally. It is a preservation/bridge step, not the final normalized repository. The production application must be refactored to an asynchronous PostgreSQL repository and tested before DATABASE_URL is used for live reads/writes.
+Never paste database credentials into commits or chat messages. Do not publish port 5432.
 
-## Production requirements
+## Remaining cutover work
 
-- Use a strong unique database password and a private Docker network.
-- Restrict database connections to the application and administrative maintenance network.
-- Enable encrypted off-server backups and test restoration.
-- Do not delete the original JSON store until reconciliation and a restore test pass.
+- Replace the synchronous data API with an asynchronous repository and update every route/auth call site to await database operations.
+- Implement checkout as one PostgreSQL transaction: lock requested product rows, revalidate price/availability/quantity, insert order and items, conditionally decrement stock, write inventory movements and payment attempt, then commit.
+- Move sessions/rate limits to shared storage before multiple web replicas.
+- Add schema-versioned SQL migrations (the Docker entrypoint schema runs only when the data volume is first initialized).
+- Add real-PostgreSQL CI integration tests for concurrent checkout, rollback, restart persistence and migration reconciliation.
+- Only then remove the JSON runtime path and make PostgreSQL mandatory in production.
+
+Until these steps pass, do not deploy production orders against PostgreSQL or scale the web service.
