@@ -345,6 +345,37 @@ test('contact form stores a message for staff', async () => {
   assert.ok(messages.body.messages.some((m) => m.message === 'Do you stock brown bread?'));
 });
 
+test('PostgreSQL normalized projection matches the committed application snapshot', { skip: !process.env.DATABASE_URL }, async () => {
+  const snapshot = await readSnapshot();
+  const pg = await import('pg');
+  const pool = new pg.default.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  try {
+    const counts = await pool.query(`
+      SELECT
+        (SELECT count(*)::int FROM categories) AS categories,
+        (SELECT count(*)::int FROM products) AS products,
+        (SELECT count(*)::int FROM orders) AS orders,
+        (SELECT count(*)::int FROM order_items) AS order_items,
+        (SELECT count(*)::int FROM payments) AS payments,
+        (SELECT count(*)::int FROM inventory_movements) AS inventory_movements
+    `);
+    const row = counts.rows[0];
+    assert.equal(row.categories, snapshot.categories.length);
+    assert.equal(row.products, snapshot.products.length);
+    assert.equal(row.orders, snapshot.orders.length);
+    assert.equal(row.order_items, snapshot.orders.reduce((n, order) => n + (order.items || []).length, 0));
+    assert.equal(row.payments, snapshot.orders.reduce((n, order) => n + (order.payments || []).length, 0));
+    assert.equal(row.inventory_movements, snapshot.stockMovements.length);
+
+    const products = await pool.query('SELECT id, stock FROM products ORDER BY id');
+    for (const product of products.rows) {
+      assert.equal(product.stock, snapshot.products.find((item) => item.id === product.id)?.stock);
+    }
+  } finally {
+    await pool.end();
+  }
+});
+
 test('protected staff pages redirect anonymous visitors', async () => {
   const res = await get('/admin');
   assert.equal(res.status, 303);
