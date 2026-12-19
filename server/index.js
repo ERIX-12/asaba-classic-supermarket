@@ -1,4 +1,4 @@
-// Asaba Classic Supermarket — HTTP server (zero-dependency Node).
+// Asaba Classic Supermarket — Node.js HTTP server with PostgreSQL persistence.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
