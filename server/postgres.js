@@ -156,14 +156,9 @@ export async function withPostgresRequest(req, handler) {
     if (!result.rowCount) throw new Error('PostgreSQL app_state is not initialized.');
     const context = { client, state: result.rows[0].payload, dirty: false, commitPromise: null };
     return await storage.run(context, async () => {
-      try {
-        const value = await handler();
-        await commitPostgresRequest();
-        return value;
-      } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw error;
-      }
+      const value = await handler();
+      await commitPostgresRequest();
+      return value;
     });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
