@@ -1274,11 +1274,20 @@ const server = http.createServer((req, res) => withPostgresRequest(req, async ()
     return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
   } catch (err) {
     console.error('Request error:', err);
-    if (!res.headersSent) send(res, 500, 'Something went wrong', { 'Content-Type': 'text/plain' });
+    if (!res.headersSent) return send(res, 500, 'Something went wrong', { 'Content-Type': 'text/plain' });
+  }
+}).catch((err) => {
+  console.error('Database request failed:', err);
+  if (!res.headersSent && !res.destroyed) {
+    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+    res.end('Service temporarily unavailable');
   }
 }));
 
 async function startServer() {
+  if (process.env.NODE_ENV === 'production' && !process.env.DATABASE_URL) {
+    throw new Error('Production startup blocked: DATABASE_URL must point to the private PostgreSQL service.');
+  }
   const state = await initPostgres(db());
   replaceCache(state);
   if (process.env.DATABASE_URL) {
