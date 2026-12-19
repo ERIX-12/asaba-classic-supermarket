@@ -21,6 +21,20 @@ let dataDir;
 let adminCookie = '';
 let customerCookie = '';
 
+async function readSnapshot() {
+  if (process.env.DATABASE_URL) {
+    const pg = await import('pg');
+    const pool = new pg.default.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+    try {
+      const result = await pool.query('SELECT payload FROM app_state WHERE id=1');
+      return result.rows[0]?.payload;
+    } finally {
+      await pool.end();
+    }
+  }
+  return JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8'));
+}
+
 // A throwaway password for the admin seeded into this run's temp DATA_DIR, so
 // the test never contains a credential literal.
 const ADMIN_EMAIL = 'admin@asabaclassic.local';
@@ -203,7 +217,7 @@ test('category delete is refused while products use it', async () => {
 });
 
 test('checkout creates a real order, prices it on the server and reserves stock', async () => {
-  const before = JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8')).products.find((p) => p.id === 'prd_001').stock;
+  const before = (await readSnapshot()).products.find((p) => p.id === 'prd_001').stock;
   const res = await postForm('/checkout', {
     items: JSON.stringify([{ id: 'prd_001', qty: 2 }]),
     name: 'Smoke Buyer',
@@ -214,7 +228,7 @@ test('checkout creates a real order, prices it on the server and reserves stock'
   const location = res.headers.get('location');
   assert.match(location, /^\/order\/ASB-/);
 
-  const db = JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8'));
+  const db = await readSnapshot();
   const order = db.orders[0];
   assert.equal(order.items.length, 1);
   assert.equal(order.total, order.subtotal);
@@ -254,7 +268,7 @@ test('checkout refuses quantities above stock and asks for details', async () =>
 test('order status changes are recorded and cancellation returns stock', async () => {
   const orders = await adminJson('/api/admin/orders');
   const order = orders.body.orders[0];
-  const stockBefore = JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8')).products.find((p) => p.id === 'prd_001').stock;
+  const stockBefore = (await readSnapshot()).products.find((p) => p.id === 'prd_001').stock;
 
   const assigned = await adminJson(`/api/admin/orders/${order.id}`, 'PATCH', { assignedTo: 'Rider A', adminNotes: 'Call on arrival' });
   assert.equal(assigned.body.order.assignedTo, 'Rider A');
@@ -265,7 +279,7 @@ test('order status changes are recorded and cancellation returns stock', async (
   assert.equal(cancelled.status, 200);
   assert.deepEqual(cancelled.body.order.statusHistory.map((h) => h.status), ['pending', 'processing', 'cancelled']);
 
-  const stockAfter = JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8')).products.find((p) => p.id === 'prd_001').stock;
+  const stockAfter = (await readSnapshot()).products.find((p) => p.id === 'prd_001').stock;
   assert.equal(stockAfter, stockBefore + 2);
 
   const reopen = await adminJson(`/api/admin/orders/${order.id}`, 'PATCH', { status: 'pending' });
