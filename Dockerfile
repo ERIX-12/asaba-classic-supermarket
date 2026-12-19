@@ -2,6 +2,7 @@ FROM node:22-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --chown=node:node package.json ./
+RUN npm install --omit=dev --no-audit --no-fund
 COPY --chown=node:node server ./server
 COPY --chown=node:node public ./public
 RUN mkdir -p /data/uploads && chown -R node:node /data
