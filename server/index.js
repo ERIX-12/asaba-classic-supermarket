@@ -1233,7 +1233,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       const total = Math.max(0, subtotal + deliveryFee - discount);
-      const paymentMethod = ['mobile_money', 'card', 'cash_on_delivery'].includes(b.paymentMethod) ? b.paymentMethod : 'mobile_money';
+      const paymentMethod = ['mobile_money', 'card', 'cash_on_delivery'].includes(b.paymentMethod) ? b.paymentMethod : 'cash_on_delivery';
       const paymentLabel = { mobile_money: 'Mobile Money', card: 'Card (arranged)', cash_on_delivery: 'Cash on delivery' }[paymentMethod];
 
       const orderAccessToken = crypto.randomBytes(32).toString('base64url');
