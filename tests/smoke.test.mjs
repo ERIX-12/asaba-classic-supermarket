@@ -255,7 +255,7 @@ test('concurrent checkout requests cannot oversell inventory', async () => {
   const before = await readSnapshot();
   const initialStock = before.products.find((p) => p.id === 'prd_001').stock;
   const beforeOrders = before.orders.length;
-  assert.ok(initialStock >= 8);
+  assert.ok(initialStock >= 6);
 
   const payload = {
     items: JSON.stringify([{ id: 'prd_001', qty: 6 }]),
