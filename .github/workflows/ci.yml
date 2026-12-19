@@ -9,11 +9,48 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: asaba_test
+          POSTGRES_USER: asaba_test
+          POSTGRES_PASSWORD: test-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U asaba_test -d asaba_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://asaba_test:test-only-password@localhost:5432/asaba_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm test
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Apply PostgreSQL schema
+        run: PGPASSWORD=test-only-password psql -h localhost -U asaba_test -d asaba_test -v ON_ERROR_STOP=1 -f db/schema.sql
+      - name: Verify relational JSON import
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          fs.writeFileSync('/tmp/asaba-fixture.json', JSON.stringify({
+            categories:[{id:'cat_test',slug:'test',name:'Test',active:true}],
+            products:[{id:'prd_test',slug:'test-product',categoryId:'cat_test',price:1200,stock:5,published:true}],
+            users:[{id:'usr_test',email:'buyer@example.test',phone:'0700000000'}],
+            staff:[{id:'staff_test',email:'admin@example.test',role:'super_admin'}],
+            orders:[{id:'ord_test',number:'ASB-TEST-0001',userId:'usr_test',status:'pending',paymentStatus:'pending',total:2400,items:[{productId:'prd_test',qty:2,price:1200}],payments:[{id:'pay_test',provider:'manual',status:'pending',amount:2400}]}],
+            stockMovements:[{id:'mov_test',productId:'prd_test',delta:-2,at:new Date().toISOString()}]
+          }));
+          NODE
+          npm run db:import -- /tmp/asaba-fixture.json
+          PGPASSWORD=test-only-password psql -h localhost -U asaba_test -d asaba_test -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF (SELECT count(*) FROM orders) <> 1 OR (SELECT count(*) FROM order_items) <> 1 OR (SELECT count(*) FROM products) <> 1 THEN RAISE EXCEPTION 'PostgreSQL import verification failed'; END IF; END \$\$;"
+      - name: Run application smoke tests
+        run: npm test
       - name: Build production container
         run: docker build -t asaba-classic-supermarket:ci .
