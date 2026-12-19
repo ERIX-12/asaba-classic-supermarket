@@ -165,6 +165,9 @@ export async function withPostgresRequest(req, handler) {
         throw error;
       }
     });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
   } finally {
     client.release();
   }
