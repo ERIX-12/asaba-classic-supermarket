@@ -18,7 +18,9 @@ import {
   audit,
   now,
   slugify,
+  replaceCache,
 } from './data.js';
+import { initPostgres, withPostgresRequest, commitPostgresRequest } from './postgres.js';
 import * as pages from './pages.js';
 import { esc, money } from './layout.js';
 import { adminLoginPage, adminDashboardPage } from './admin.js';
@@ -63,17 +65,21 @@ const MIME = {
 
 /* ------------------------------ helpers ------------------------------ */
 
-function send(res, status, body, headers = {}) {
+async function send(res, status, body, headers = {}) {
+  await commitPostgresRequest();
+  if (res.writableEnded || res.destroyed) return;
   res.writeHead(status, { 'X-Content-Type-Options': 'nosniff', ...headers });
   res.end(body);
 }
-function html(res, body, status = 200, headers = {}) {
-  send(res, status, body, { 'Content-Type': 'text/html; charset=utf-8', ...headers });
+async function html(res, body, status = 200, headers = {}) {
+  return send(res, status, body, { 'Content-Type': 'text/html; charset=utf-8', ...headers });
 }
-function json(res, data, status = 200, headers = {}) {
-  send(res, status, JSON.stringify(data), { 'Content-Type': 'application/json; charset=utf-8', ...headers });
+async function json(res, data, status = 200, headers = {}) {
+  return send(res, status, JSON.stringify(data), { 'Content-Type': 'application/json; charset=utf-8', ...headers });
 }
-function redirect(res, location, headers = {}) {
+async function redirect(res, location, headers = {}) {
+  await commitPostgresRequest();
+  if (res.writableEnded || res.destroyed) return;
   res.writeHead(303, { Location: location, ...headers });
   res.end();
 }
@@ -221,7 +227,7 @@ function int(v, min = 0, max = 10_000_000) {
 
 /* ------------------------------ routing ------------------------------ */
 
-const server = http.createServer(async (req, res) => {
+const server = http.createServer((req, res) => withPostgresRequest(req, async () => {
   let url;
   try {
     url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -1270,11 +1276,24 @@ const server = http.createServer(async (req, res) => {
     console.error('Request error:', err);
     if (!res.headersSent) send(res, 500, 'Something went wrong', { 'Content-Type': 'text/plain' });
   }
-});
+}));
 
-seedAdmin();
+async function startServer() {
+  const state = await initPostgres(db());
+  replaceCache(state);
+  if (process.env.DATABASE_URL) {
+    await withPostgresRequest({ method: 'POST' }, async () => seedAdmin());
+  } else {
+    seedAdmin();
+  }
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Asaba Classic Supermarket running on http://0.0.0.0:${PORT}`);
+    console.log(`Data directory: ${DATA_DIR}`);
+    console.log(process.env.DATABASE_URL ? 'Storage: PostgreSQL' : 'Storage: local JSON (development only)');
+  });
+}
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Asaba Classic Supermarket running on http://0.0.0.0:${PORT}`);
-  console.log(`Data directory: ${DATA_DIR}`);
+startServer().catch((error) => {
+  console.error('Startup failed:', error);
+  process.exitCode = 1;
 });
