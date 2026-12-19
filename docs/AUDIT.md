@@ -167,3 +167,15 @@ Implemented on the separate `production-readiness` branch:
 ### Verification
 
 GitHub Actions run `50515312529` completed successfully for the test suite. A subsequent workflow run includes the production container build; check the Actions tab for its final result. This is automated smoke-test evidence, not a penetration test or proof of production readiness.
+
+## 11. PostgreSQL migration and deployment controls (2026-12-19)
+
+- Added a relational importer that writes categories, products, customers, staff, orders, order items, payment records and stock movements in one transaction, retains the source JSON snapshot for reconciliation, and validates row counts before commit.
+- Added PostgreSQL 17 to the private Compose network. PostgreSQL has no published host port.
+- CI now provisions PostgreSQL 17, applies the schema, runs a representative relational import and verifies imported rows before running the existing HTTP smoke tests and building the container.
+- Added Docker build-context exclusions for environment secrets, runtime data, backups and local dependencies.
+- Added backup and guarded PostgreSQL restore helpers. The backup helper also archives the current JSON-backed /data volume; off-server storage and restore drills remain operational tasks.
+
+**Critical release status:** the live application remains JSON-backed. The route, authentication and page modules use synchronous reads/writes; no safe PostgreSQL runtime adapter has been completed. Consequently, transactional PostgreSQL checkout, stock reservation/cancellation, payment idempotency and PostgreSQL integration tests against the actual HTTP application remain unimplemented. This branch must not be represented as fully production-ready or merged as a completed PostgreSQL cutover.
+
+The payment provider, signed webhook secrets, email delivery, real domain/DNS, VPS access, management-verified business details, legal review, monitoring and an off-server restore drill also require external configuration or owner action.
