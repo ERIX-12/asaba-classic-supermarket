@@ -376,6 +376,36 @@ test('PostgreSQL normalized projection matches the committed application snapsho
   }
 });
 
+test('PostgreSQL application state survives a server restart', { skip: !process.env.DATABASE_URL }, async () => {
+  const before = await readSnapshot();
+  const previous = child;
+  await new Promise((resolve) => {
+    if (previous.exitCode !== null || previous.signalCode !== null) return resolve();
+    previous.once('exit', resolve);
+    previous.kill('SIGTERM');
+  });
+
+  child = spawn(process.execPath, ['server/index.js'], {
+    cwd: ROOT,
+    env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, ADMIN_EMAIL, ADMIN_PASSWORD },
+    stdio: 'ignore',
+  });
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try {
+      const response = await fetch(BASE + '/');
+      if (response.ok) { ready = true; break; }
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  assert.equal(ready, true, 'server should restart successfully against the existing PostgreSQL database');
+  const after = await readSnapshot();
+  assert.equal(after.orders.length, before.orders.length);
+  assert.equal(after.products.length, before.products.length);
+  assert.deepEqual(after.orders.map((order) => order.id), before.orders.map((order) => order.id));
+});
+
 test('protected staff pages redirect anonymous visitors', async () => {
   const res = await get('/admin');
   assert.equal(res.status, 303);
