@@ -251,6 +251,36 @@ test('checkout creates a real order, prices it on the server and reserves stock'
   assert.match(await track.text(), /Order received/);
 });
 
+test('concurrent checkout requests cannot oversell inventory', async () => {
+  const before = await readSnapshot();
+  const initialStock = before.products.find((p) => p.id === 'prd_001').stock;
+  const beforeOrders = before.orders.length;
+  assert.ok(initialStock >= 8);
+
+  const payload = {
+    items: JSON.stringify([{ id: 'prd_001', qty: 6 }]),
+    name: 'Concurrent Buyer',
+    phone: '0700000111',
+    email: 'concurrent@example.test',
+    fulfilment: 'pickup',
+    paymentMethod: 'cash_on_delivery',
+  };
+  const results = await Promise.all([postForm('/checkout', payload), postForm('/checkout', payload)]);
+  const locations = results.map((r) => r.headers.get('location') || '');
+  assert.equal(locations.filter((v) => v.startsWith('/order/')).length, 1);
+  assert.equal(locations.filter((v) => v === '/cart?adjusted=1').length, 1);
+
+  const after = await readSnapshot();
+  assert.equal(after.orders.length, beforeOrders + 1);
+  assert.equal(after.products.find((p) => p.id === 'prd_001').stock, initialStock - 6);
+  const created = after.orders.find((o) => !before.orders.some((old) => old.id === o.id));
+  assert.ok(created);
+  const cancelled = await adminJson(`/api/admin/orders/${created.id}`, 'PATCH', { status: 'cancelled' });
+  assert.equal(cancelled.status, 200);
+  const restored = await readSnapshot();
+  assert.equal(restored.products.find((p) => p.id === 'prd_001').stock, initialStock);
+});
+
 test('checkout refuses quantities above stock and asks for details', async () => {
   const over = await postForm('/checkout', {
     items: JSON.stringify([{ id: 'prd_001', qty: 99 }]),
