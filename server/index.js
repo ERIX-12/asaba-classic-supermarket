@@ -232,6 +232,29 @@ const server = http.createServer(async (req, res) => {
   const method = req.method || 'GET';
   const query = url.searchParams;
 
+  // Baseline browser security headers. TLS is terminated at the reverse proxy in production.
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+
+  // Same-origin validation for browser state-changing requests (defence in depth with SameSite cookies).
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const origin = req.headers.origin;
+    if (origin) {
+      let parsedOrigin;
+      try { parsedOrigin = new URL(origin); } catch { return send(res, 403, 'Invalid request origin'); }
+      if (parsedOrigin.host !== req.headers.host || !['http:', 'https:'].includes(parsedOrigin.protocol)) {
+        return send(res, 403, 'Cross-origin request blocked');
+      }
+    }
+    if (req.headers['sec-fetch-site'] === 'cross-site') return send(res, 403, 'Cross-site request blocked');
+  }
+
   try {
     // ---- static assets ----
     if (pathname.startsWith('/css/') || pathname.startsWith('/js/') || pathname.startsWith('/img/')) {
@@ -1099,7 +1122,15 @@ const server = http.createServer(async (req, res) => {
 
       if (pathname.startsWith('/order/')) {
         const order = orderByNumber(pathname.slice('/order/'.length));
-        return order ? html(res, pages.orderPage(order)) : html(res, pages.notFound(), 404);
+        if (!order) return html(res, pages.notFound(), 404);
+        const admin = currentAdmin(req);
+        const user = currentUser(req);
+        const supplied = query.get('access') || '';
+        const suppliedHash = crypto.createHash('sha256').update(supplied).digest('hex');
+        const tokenMatches = Boolean(order.accessTokenHash && supplied && crypto.timingSafeEqual(Buffer.from(suppliedHash), Buffer.from(order.accessTokenHash)));
+        const accountMatches = Boolean(user && order.userId && user.id === order.userId);
+        if (!admin && !tokenMatches && !accountMatches) return html(res, pages.notFound(), 404);
+        return html(res, pages.orderPage(order));
       }
 
       if (pathname === '/admin') {
@@ -1205,7 +1236,10 @@ const server = http.createServer(async (req, res) => {
       const paymentMethod = ['mobile_money', 'card', 'cash_on_delivery'].includes(b.paymentMethod) ? b.paymentMethod : 'mobile_money';
       const paymentLabel = { mobile_money: 'Mobile Money', card: 'Card (arranged)', cash_on_delivery: 'Cash on delivery' }[paymentMethod];
 
+      const orderAccessToken = crypto.randomBytes(32).toString('base64url');
+      const orderAccessTokenHash = crypto.createHash('sha256').update(orderAccessToken).digest('hex');
       const order = createOrder({
+        accessTokenHash: orderAccessTokenHash,
         customer: {
           name,
           phone,
@@ -1228,7 +1262,7 @@ const server = http.createServer(async (req, res) => {
         userId: (currentUser(req) || {}).id || null,
       });
 
-      return redirect(res, `/order/${order.number}`);
+      return redirect(res, `/order/${order.number}?access=${encodeURIComponent(orderAccessToken)}`);
     }
 
     return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
