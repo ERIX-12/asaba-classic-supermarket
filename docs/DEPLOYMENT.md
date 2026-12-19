@@ -7,7 +7,7 @@ This deployment uses Docker Compose, the existing Node.js application, a persist
 - PostgreSQL 17 is provisioned on a private Docker network and the JSON-to-relational importer is available. However, the live HTTP application still uses DATA_DIR/db.json; PostgreSQL is not yet the runtime database. Do not treat this as a completed database cutover.
 - The current app remains single-process/single-instance. Do not scale the web service to multiple replicas or place the JSON file on an ordinary shared network filesystem.
 - The importer is a one-time, transactional migration tool, not a live synchronization mechanism. See db/README.md.
-- MTN MoMo, Airtel Money, card processing and automated email delivery are not integrated. Payment orders remain pending until staff verify payment through an independently confirmed process.
+- The payment gateway is deliberately deferred. Checkout currently offers cash on delivery by default and manual Mobile Money/card arrangements only; the website does not collect or process online payments. Staff must verify any manual payment before marking an order paid. Automated email delivery is also not integrated.
 - A Docker volume is persistence, not a backup. Configure off-server backups before accepting real customer orders.
 - The exact store map pin, opening hours, reviews and business claims must be verified by management.
 
@@ -58,7 +58,7 @@ The current CI validates the existing application smoke suite, PostgreSQL schema
 - Run the CI workflow and all tests successfully.
 - Confirm the production administrator credentials are unique and stored securely.
 - Verify HTTPS, cookies, order privacy, customer registration, checkout, inventory and cancellation flows.
-- Configure a payment provider and validate signed webhooks before enabling online payment.
+- Payment gateway is intentionally out of scope for the initial release. Before enabling online payments later, select a provider, implement server-side payment initiation and signed/idempotent webhooks, and test settlement/refund flows. Until then, keep checkout on manual payment methods and never mark an order paid without staff verification.
 - Configure email delivery and test password recovery.
 - Confirm the business address, phone, hours, delivery terms, product prices and stock.
 - Review privacy/terms text against the actual business and applicable Uganda requirements.
