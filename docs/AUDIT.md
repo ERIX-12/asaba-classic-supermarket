@@ -154,7 +154,7 @@ Implemented on the separate `production-readiness` branch:
 - Public order tracking now requires the order number plus the last four digits of the checkout phone number.
 - Added a non-root Node 22 Docker image, production Compose topology, Caddy HTTPS reverse proxy configuration, a VPS deployment runbook and GitHub Actions test/container-build workflow.
 
-### Still open — do not deploy as a complete e-commerce production system yet
+### Remaining release gates
 
 - The production runtime now uses PostgreSQL with asynchronous request-boundary transactions and transactional persistence. The legacy domain functions still operate on a request-scoped in-memory snapshot for compatibility; all writes lock app_state and commit the snapshot plus relational projection atomically. This is safe but coarse-grained, so a future scale-up must replace it with per-entity asynchronous repositories and row-level inventory locks.
 - The payment gateway is intentionally deferred. Checkout defaults to cash on delivery; Mobile Money and card are manual arrangements only. No online payment is collected or processed, and staff must verify payment before marking an order paid.
@@ -166,7 +166,7 @@ Implemented on the separate `production-readiness` branch:
 
 ### Verification
 
-GitHub Actions run `50515312529` completed successfully for the test suite. A subsequent workflow run includes the production container build; check the Actions tab for its final result. This is automated smoke-test evidence, not a penetration test or proof of production readiness.
+Earlier verification run `50515312529` predates the PostgreSQL runtime cutover. The current branch adds separate PostgreSQL-backed HTTP and container-build CI checks; use the latest run linked from the repository Actions tab for release evidence. Automated tests are not a penetration test or proof of production readiness.
 
 ## 11. PostgreSQL migration and deployment controls (2026-12-19)
 
@@ -176,7 +176,7 @@ GitHub Actions run `50515312529` completed successfully for the test suite. A su
 - Added Docker build-context exclusions for environment secrets, runtime data, backups and local dependencies.
 - Added backup and guarded PostgreSQL restore helpers. The backup helper also archives the current JSON-backed /data volume; off-server storage and restore drills remain operational tasks.
 
-**Critical release status:** the live application remains JSON-backed. The route, authentication and page modules use synchronous reads/writes; no safe PostgreSQL runtime adapter has been completed. Consequently, transactional PostgreSQL checkout, stock reservation/cancellation, payment idempotency and PostgreSQL integration tests against the actual HTTP application remain unimplemented. This branch must not be represented as fully production-ready or merged as a completed PostgreSQL cutover.
+**Historical status at the time of this section:** the live application was still JSON-backed. This status was superseded by the PostgreSQL runtime transaction layer in section 12 below.
 
 The payment provider, signed webhook secrets, email delivery, real domain/DNS, VPS access, management-verified business details, legal review, monitoring and an off-server restore drill also require external configuration or owner action.
 
