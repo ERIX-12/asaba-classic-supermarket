@@ -4,8 +4,9 @@ This deployment uses Docker Compose, the existing Node.js application, a persist
 
 ## Important current limitations
 
-- The application still uses a local JSON file (DATA_DIR/db.json) as its data store. It is a single-process, single-instance deployment. Do not scale the web service to multiple replicas or place the JSON file on an ordinary shared network filesystem.
-- A PostgreSQL adapter/migration has not been implemented. Do not describe PostgreSQL as active.
+- PostgreSQL 17 is provisioned on a private Docker network and the JSON-to-relational importer is available. However, the live HTTP application still uses DATA_DIR/db.json; PostgreSQL is not yet the runtime database. Do not treat this as a completed database cutover.
+- The current app remains single-process/single-instance. Do not scale the web service to multiple replicas or place the JSON file on an ordinary shared network filesystem.
+- The importer is a one-time, transactional migration tool, not a live synchronization mechanism. See db/README.md.
 - MTN MoMo, Airtel Money, card processing and automated email delivery are not integrated. Payment orders remain pending until staff verify payment through an independently confirmed process.
 - A Docker volume is persistence, not a backup. Configure off-server backups before accepting real customer orders.
 - The exact store map pin, opening hours, reviews and business claims must be verified by management.
