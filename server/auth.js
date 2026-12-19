@@ -101,19 +101,28 @@ export function currentAdmin(req) {
   return db().staff.find((u) => u.id === session.uid) || null;
 }
 
+const secureCookies = process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE === '1';
 export function cookie(name, value, maxAge = 60 * 60 * 24 * 14) {
-  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureCookies ? '; Secure' : ''}`;
 }
 
 export function clearCookie(name) {
-  return `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+  return `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureCookies ? '; Secure' : ''}`;
 }
 
 export function seedAdmin() {
   const d = db();
   if (d.staff.length) return;
-  const email = process.env.ADMIN_EMAIL || 'admin@asabaclassic.local';
-  const password = process.env.ADMIN_PASSWORD || 'AsabaAdmin2025';
+  const email = process.env.ADMIN_EMAIL;
+  const password = process.env.ADMIN_PASSWORD;
+  if (process.env.NODE_ENV === 'production' && (!email || !password || password.length < 16)) {
+    throw new Error('Production bootstrap blocked: set ADMIN_EMAIL and an ADMIN_PASSWORD of at least 16 characters before first startup.');
+  }
+  if (!email || !password) {
+    if (process.env.NODE_ENV === 'production') throw new Error('Production administrator credentials are required.');
+    console.warn('ADMIN_EMAIL/ADMIN_PASSWORD not set; seeded development administrator is disabled.');
+    return;
+  }
   const { salt, hash } = hashPassword(password);
   d.staff.push({
     id: nextId('stf'),
