@@ -29,10 +29,12 @@ CREATE TABLE IF NOT EXISTS products (
 );
 CREATE TABLE IF NOT EXISTS customers (
   id text PRIMARY KEY,
-  email text UNIQUE,
+  email text,
   phone text,
   data jsonb NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_customers_email ON customers(email);
+CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
 CREATE TABLE IF NOT EXISTS staff (
   id text PRIMARY KEY,
   email text NOT NULL UNIQUE,
