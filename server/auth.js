@@ -114,6 +114,9 @@ export function clearCookie(name) {
 }
 
 export function seedAdmin() {
+  if (process.env.NODE_ENV === 'production' && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 64)) {
+    throw new Error('Production bootstrap blocked: SESSION_SECRET must be set to at least 64 characters.');
+  }
   const d = db();
   if (d.staff.length) return;
   const email = process.env.ADMIN_EMAIL;
